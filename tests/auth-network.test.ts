@@ -409,7 +409,7 @@ test(
           await until(() => !!a.frame?.state.self.decision?.canSubmit);
           const f = a.frame!,
             d = f.state.self.decision!,
-            o = d.options.find((o) => o.type === "DISCARD")!;
+            o = d.options.find((o) => o.type === "DISCARD" || o.type === "PASS")!;
           savedReceipt = await a.emit("game:action", {
             matchId,
             handId: f.state.hand.handId,

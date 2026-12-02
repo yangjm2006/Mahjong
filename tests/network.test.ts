@@ -826,15 +826,11 @@ test(
           await until(() => receipt()?.receipt.status === "ACCEPTED", 20000);
           const saved = receipt();
           assert(saved.userId.startsWith("TIMEOUT:"));
-          assert(
-            (
-              read
-                .prepare(
-                  "SELECT COUNT(*) AS n FROM documents WHERE kind='receipt' AND id LIKE ?",
-                )
-                .get(made.matchId + ":BOT:%") as any
-            ).n > 0,
+          // When the human is the dealer, the first bot only acts after the timeout.
+          const botReceipt = read.prepare(
+            "SELECT 1 FROM documents WHERE kind='receipt' AND id LIKE ? AND json_extract(payload,'$.receipt.status')='ACCEPTED' LIMIT 1",
           );
+          await until(() => !!botReceipt.get(made.matchId + ":BOT:%"), 20000);
           read.close();
           const epoch = c.frame!.serverEpoch;
           await stop("SIGKILL");
