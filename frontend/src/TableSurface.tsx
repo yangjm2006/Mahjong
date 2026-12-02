@@ -1,5 +1,5 @@
 import { Avatar } from "./Avatar";
-import React, { type CSSProperties } from "react";
+import React, { memo, type CSSProperties } from "react";
 import { type MatchView, type Seat, tileName } from "../../shared/types";
 import { Tile } from "./Tile";
 import { Melds } from "./Melds";
@@ -7,7 +7,7 @@ import { LatestDiscard } from "./turn-feedback";
 import { seatStatus } from "./PlayerPlate";
 const wind = (w: string) =>
   ({ EAST: "东", SOUTH: "南", WEST: "西", NORTH: "北" })[w] ?? w;
-export function TableSurface({ view: v }: { view: MatchView }) {
+export const TableSurface = memo(function TableSurface({ view: v }: { view: MatchView }) {
   const hand = v.hand,
     self = v.viewerSeat,
     own = hand.seats[self];
@@ -48,7 +48,7 @@ export function TableSurface({ view: v }: { view: MatchView }) {
             <Tile key={i} back small />
           ))}
         </div>
-        <Melds melds={h.melds} />
+        <Melds melds={h.melds} owner={s} />
       </div>
     );
   }
@@ -82,7 +82,6 @@ export function TableSurface({ view: v }: { view: MatchView }) {
                 <Tile key={t} tile={t} small />
               ))}
             </div>
-            <div className="center-brand">一 桌</div>
           </div>
           {[0, 1, 2, 3].map((relative) => {
             const s = ((self + relative) % 4) as Seat;
@@ -121,8 +120,8 @@ export function TableSurface({ view: v }: { view: MatchView }) {
           <small>你{own.riichi !== "NONE" ? "，已立直" : ""}</small>
         </span>
         <strong>{v.players[self].points.toLocaleString()}</strong>
-        <Melds melds={own.melds} />
+        <Melds melds={own.melds} owner={self} />
       </div>
     </section>
   );
-}
+});

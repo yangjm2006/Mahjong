@@ -1,31 +1,37 @@
 import React from "react";
-import { type MatchView } from "../../shared/types";
+import type { Meld, Seat } from "../../shared/types";
+import { meldDisplay } from "../../shared/game-feedback";
 import { Tile } from "./Tile";
-const actionNames: Record<string, string> = {
-  CHI: "吃",
-  PON: "碰",
-  ANKAN: "暗杠",
-  KAKAN: "加杠",
-  DAIMINKAN: "明杠",
-};
-export function Melds({
-  melds,
-}: {
-  melds: MatchView["hand"]["seats"][number]["melds"];
-}) {
+import { actionNames } from "./match-labels";
+
+export function Melds({ melds, owner }: { melds: Meld[]; owner: Seat }) {
   return (
     <div className="melds">
       {melds.map((m) => (
-        <div key={m.meldId} title={actionNames[m.type]}>
-          {m.tiles.map((t, i) => (
-            <span key={t} className={m.calledTile === t ? "called-tile" : ""}>
-              <Tile
-                tile={t}
-                back={m.type === "ANKAN" && (i === 0 || i === 3)}
-                small
-              />
-            </span>
-          ))}
+        <div
+          key={m.meldId}
+          role="group"
+          aria-label={actionNames[m.type]}
+          title={actionNames[m.type]}
+        >
+          {meldDisplay(m, owner)
+            .filter((t) => !t.stacked)
+            .map((t) =>
+              t.sideways ? (
+                <span key={t.tile} className="meld-stack">
+                  {m.type === "KAKAN" && m.addedTile != null && (
+                    <span className="called-tile">
+                      <Tile tile={m.addedTile} small />
+                    </span>
+                  )}
+                  <span className="called-tile">
+                    <Tile tile={t.tile} small />
+                  </span>
+                </span>
+              ) : (
+                <Tile key={t.tile} tile={t.tile} back={t.back} small />
+              ),
+            )}
         </div>
       ))}
     </div>

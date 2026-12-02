@@ -1,6 +1,8 @@
 import { createGame, project, quad } from "../backend/src/engine.ts";
 import {
   BOT_POLICY_VERSION,
+  isRed,
+  kind,
   type BotLevel,
   type Discard,
   type Meld,
@@ -146,14 +148,14 @@ export function position(p: Position): { view: MatchView; tiles: Tiles } {
       ...p.call.options.map((o) => {
         // Two copies of one kind must be two different tiles from the hand.
         const picked: number[] = [];
-        for (const [, suit, n] of o.tiles.matchAll(/([mpsz])([0-9])/g)) {
-          const k =
-            suit === "z"
-              ? 26 + Number(n)
-              : ["m", "p", "s"].indexOf(suit) * 9 + (Number(n) || 5) - 1;
-          picked.push(
-            own.find((t) => Math.floor(t / 4) === k && !picked.includes(t))!,
+        for (const example of new Tiles().take(o.tiles)) {
+          const id = own.find(
+            (t) => kind(t) === kind(example) &&
+              isRed(t) === isRed(example) &&
+              !picked.includes(t),
           );
+          if (id === undefined) throw Error(`Call tiles missing: ${o.tiles}`);
+          picked.push(id);
         }
         return option({ type: o.type, consumedTiles: picked });
       }),

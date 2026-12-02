@@ -3,22 +3,15 @@ import { tierName } from "../../shared/rating";
 import { signedRating } from "./rating-view";
 import React, { useEffect, useState } from "react";
 import { api } from "./api";
-import {
-  botLevelLabel,
-  type BotLevel,
-} from "../../shared/types";
+import { botLevelLabel, type BotLevel } from "../../shared/types";
 import type {
   HistorySummary,
   HistoryPage,
   MatchStats,
-  MatchFormat,
-  MatchMode,
 } from "../../shared/types";
-export const formatName = (f: string) =>
-  f === "HANCHAN" ? "半庄战" : "东风战";
+import { formatName } from "./match-labels";
 const modeName = (m: string) => (m === "AI_PRACTICE" ? "假想妖陪练" : "好友场");
-const botName = (level: string | null | undefined) =>
-  `${botLevelLabel(level as BotLevel | null)} AI`;
+const botName = (level: BotLevel | null) => `${botLevelLabel(level)}假想妖`;
 const signed = (n: number) => `${n > 0 ? "+" : ""}${n.toLocaleString()}`;
 function Filters({
   format,
@@ -113,61 +106,52 @@ export function History({
   userId: string;
   onReplay: (id: string, handId?: string) => void;
 }) {
-  const [format, setFormat] = useState(""),
-    [mode, setMode] = useState(""),
+  const [page, setPage] = useState({
+      format: "",
+      mode: "",
+      cursor: null as string | null,
+    }),
     [items, setItems] = useState<HistorySummary[]>([]),
-    [cursor, setCursor] = useState<string | null>(null),
+    [nextCursor, setNextCursor] = useState<string | null>(null),
     [detail, setDetail] = useState<HistorySummary | null>(null),
     [err, setErr] = useState(""),
-    [loading, setLoading] = useState(false);
-  const query = new URLSearchParams({
-    ...(format ? { format } : {}),
-    ...(mode ? { mode } : {}),
-  }).toString();
-  useEffect(() => {
-    let valid = true;
+    [loading, setLoading] = useState(true);
+  const { format, mode } = page;
+
+  function loadPage(format: string, mode: string, cursor: string | null) {
+    if (!cursor) {
+      setItems([]);
+      setNextCursor(null);
+    }
     setLoading(true);
     setErr("");
-    setDetail(null);
+    setPage({ format, mode, cursor });
+  }
+
+  useEffect(() => {
+    let active = true;
+    const query = new URLSearchParams();
+    if (page.format) query.set("format", page.format);
+    if (page.mode) query.set("mode", page.mode);
+    if (page.cursor) query.set("cursor", page.cursor);
     api<HistoryPage>("/history?" + query)
-      .then((p) => {
-        if (valid) {
-          setItems(p.items);
-          setCursor(p.nextCursor);
-        }
+      .then((result) => {
+        if (!active) return;
+        setItems((old) =>
+          page.cursor ? [...old, ...result.items] : result.items,
+        );
+        setNextCursor(result.nextCursor);
       })
       .catch((e) => {
-        if (valid) setErr(e.message);
+        if (active) setErr(e.message);
       })
       .finally(() => {
-        if (valid) setLoading(false);
+        if (active) setLoading(false);
       });
     return () => {
-      valid = false;
+      active = false;
     };
-  }, [query]);
-  async function next() {
-    if (!cursor || loading) return;
-    setLoading(true);
-    try {
-      const p = await api<HistoryPage>(
-        "/history?" + query + "&cursor=" + encodeURIComponent(cursor),
-      );
-      setItems((old) => [...old, ...p.items]);
-      setCursor(p.nextCursor);
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }
-  async function open(id: string) {
-    try {
-      setDetail(await api<HistorySummary>("/matches/" + id));
-    } catch (e) {
-      setErr((e as Error).message);
-    }
-  }
+  }, [page]);
   return (
     <section className="history-page" aria-label="战绩">
       {detail ? (
@@ -175,7 +159,6 @@ export function History({
       ) : (
         <p className="page-sub">雪地上的脚印，都还在</p>
       )}
-      {err && <p role="alert">{err}</p>}
       {detail ? (
         <>
           <button className="text-button" onClick={() => setDetail(null)}>
@@ -274,8 +257,8 @@ export function History({
           <Filters
             format={format}
             mode={mode}
-            onFormat={setFormat}
-            onMode={setMode}
+            onFormat={(value) => loadPage(value, mode, null)}
+            onMode={(value) => loadPage(format, value, null)}
           />
           <Summary format={format} mode={mode} />
           <div className="history-list">
@@ -285,7 +268,7 @@ export function History({
                 <button
                   className="history-card"
                   key={s.matchId}
-                  onClick={() => open(s.matchId)}
+                  onClick={() => setDetail(s)}
                 >
                   <small className="meta-row">
                     <span>{new Date(s.finishedAt).toLocaleString()}</span>
@@ -313,11 +296,30 @@ export function History({
               );
             })}
           </div>
-          {!loading && !items.length && (
-            <p>雪地还是平的。打完一场，就会留下脚印。</p>
+          {err && (
+            <div className="history-retry">
+              <p role="alert">{err}</p>
+              <button
+                className="secondary"
+                onClick={() => loadPage(format, mode, page.cursor)}
+              >
+                重新加载
+              </button>
+            </div>
           )}
-          {cursor && (
-            <button className="secondary" disabled={loading} onClick={next}>
+          {!err && !loading && !items.length && (
+            <p>
+              {format || mode
+                ? "没有符合筛选条件的对局。"
+                : "打完第一场，这里就会留下你的战绩。"}
+            </p>
+          )}
+          {!err && nextCursor && (
+            <button
+              className="secondary"
+              disabled={loading}
+              onClick={() => loadPage(format, mode, nextCursor)}
+            >
               再往前翻
             </button>
           )}

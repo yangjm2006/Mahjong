@@ -6,17 +6,19 @@ import { createServer } from "node:http";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { setTimeout as pause } from "node:timers/promises";
-import { summarize, publicSummary, decodeCursor } from "./history.ts";
+import { summarize, publicSummary, decodeCursor, replayEvent } from "./history.ts";
 import { backfill, normalizeRoom, normalizeGame } from "./migration.ts";
 import {
   checkGeneration,
+  clearPreparation,
+  seatMember,
   removeMember,
   openRematch,
   expireOffline,
 } from "./lobby.ts";
 import { measure, flushMetrics } from "./metrics.ts";
 import { botReadyAt } from "./bot-timing.ts";
-import { recoverable, technicalAbort } from "./recovery.ts";
+import { hasFourPlayers, recoverable, technicalAbort } from "./recovery.ts";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -112,10 +114,7 @@ const rooms = new Map(
   (await store.list<Room>("room")).map((x) => [x.id, normalizeRoom(x.data)]),
 );
 const games = new Map(
-  (await store.activeGames<GameState>()).map((x) => [
-    x.id,
-    normalizeGame(x.data),
-  ]),
+  (await store.activeGames<GameState>()).map((x) => [x.id, x.data]),
 );
 const receipts = new Map<string, SavedReceipt>();
 const httpReceipts = new Map<string, HttpReceipt>();
@@ -124,6 +123,8 @@ const bindings = new Map<
   { socketId: string; bindingId: string; sessionHash: string }
 >();
 const subscriptions = new Map<string, string>();
+const queue = new Map<string, { format: MatchFormat; since: number }>();
+let publicTimer: NodeJS.Timeout | null = null;
 const clocks = new Map<string, number>();
 const bots = new BotPool();
 const BOT_LEVEL_METRICS: Record<BotLevel, string> = {
@@ -357,9 +358,6 @@ function roomChanged(r: Room) {
   r.roomVersion++;
   r.roomViewSeq++;
 }
-function clearReady(r: Room) {
-  for (const m of r.slots) if (m?.participantKind === "HUMAN") m.ready = false;
-}
 function frames(g: GameState): Frame[] {
   return SEATS.map((s) => {
     const state = project(g, s),
@@ -400,6 +398,21 @@ const io = new Server(http, {
   serveClient: false,
 });
 const ns = io.of("/game");
+function publishRoom(r: Room) {
+  const previous = rooms.get(r.roomId);
+  rooms.set(r.roomId, r);
+  if (r.visibility === "PUBLIC" || previous?.visibility === "PUBLIC")
+    publicRoomsChanged();
+  if (r.status === "WAITING")
+    for (const m of r.slots) if (m?.userId) leaveQueue(m.userId);
+  social.roomPresenceChanged(previous, r);
+  for (const socket of ns.sockets.values())
+    if (
+      socket.rooms.has(`room:${r.roomId}`) &&
+      auth.resolveHash(socket.data.sessionHash)
+    )
+      socket.emit("room:view", r);
+}
 let staged: { writes: Write[]; effects: (() => void)[] } | null = null;
 async function save(g: GameState | null, r: Room | null, extra: Write[] = []) {
   const writes = [...extra];
@@ -452,21 +465,7 @@ async function save(g: GameState | null, r: Room | null, extra: Write[] = []) {
   if (r) writes.push({ kind: "room", id: r.roomId, data: r });
   const effect = () => {
     for (const [id, value] of ratedAfter) ratingCache.set(id, value);
-    if (r) {
-      if (
-        r.visibility === "PUBLIC" ||
-        rooms.get(r.roomId)?.visibility === "PUBLIC"
-      )
-        publicRoomsChanged();
-      rooms.set(r.roomId, r);
-      if (typeof social !== "undefined") social.roomPresenceChanged(r);
-      for (const connection of ns.sockets.values())
-        if (
-          connection.rooms.has(`room:${r.roomId}`) &&
-          auth.resolveHash(connection.data.sessionHash)
-        )
-          connection.emit("room:view", r);
-    }
+    if (r) publishRoom(r);
     if (g) {
       games.set(g.matchId, g);
       clock(g);
@@ -535,20 +534,7 @@ console.log(
 const social = new SocialService(store, auth, {
   serialize: enqueue,
   connected: (id) => bindings.has(id),
-  roomChanged: (r) => {
-    if (
-      r.visibility === "PUBLIC" ||
-      rooms.get(r.roomId)?.visibility === "PUBLIC"
-    )
-      publicRoomsChanged();
-    rooms.set(r.roomId, r);
-    for (const socket of ns.sockets.values())
-      if (
-        socket.rooms.has(`room:${r.roomId}`) &&
-        auth.resolveHash(socket.data.sessionHash)
-      )
-        socket.emit("room:view", r);
-  },
+  roomChanged: publishRoom,
   reloadRooms: async () => {
     rooms.clear();
     for (const row of await store.list<Room>("room"))
@@ -691,48 +677,53 @@ for (const r of rooms.values()) {
     }
   await store.commit([{ kind: "room", id: r.roomId, data: r }]);
 }
-for (const source of games.values()) {
-  if (source.status !== "RUNNING") continue;
+for (const [matchId, original] of games) {
+  const g = structuredClone(original);
   try {
-    normalizeGame(source);
-    recoverable(source);
+    if (g.matchId !== matchId) throw Error("MATCH_ID_MISMATCH");
+    if (!hasFourPlayers(g)) throw Error("INVALID_PLAYERS");
+    normalizeGame(g);
+    if (g.status !== "RUNNING") {
+      games.set(matchId, g);
+      continue;
+    }
+    recoverable(g);
   } catch (e) {
     const reason = (e as Error).message;
-    await store.commit([
-      { kind: "quarantine", id: source.matchId, data: source },
-    ]);
+    const quarantine = { kind: "quarantine", id: matchId, data: original };
     if (
-      !Array.isArray(source.players) ||
-      source.players.length !== 4 ||
-      !["EAST_ONLY", "HANCHAN"].includes(source.format) ||
-      !["1.0", "2.0"].includes(source.protocolVersion)
+      g.matchId !== matchId ||
+      !hasFourPlayers(g) ||
+      !["EAST_ONLY", "HANCHAN"].includes(g.format) ||
+      !["1.0", "2.0"].includes(g.protocolVersion)
     ) {
-      const r = rooms.get(source.roomId);
-      if (r) {
+      const r = rooms.get(g.roomId);
+      const ownsRoom = r?.matchId === matchId && r.status === "PLAYING";
+      if (ownsRoom) {
         r.status = "ABORTED";
         roomChanged(r);
       }
-      await store.migrationIssue(source.matchId, reason);
+      await store.migrationIssue(matchId, reason);
       await store.commit([
+        quarantine,
         {
           kind: "match",
-          id: source.matchId,
-          data: { ...source, status: "ABORTED", phase: "MATCH_ABORTED" },
+          id: matchId,
+          data: { ...original, status: "ABORTED", phase: "MATCH_ABORTED" },
         },
-        ...(r ? [{ kind: "room", id: r.roomId, data: r }] : []),
+        ...(ownsRoom ? [{ kind: "room", id: r.roomId, data: r }] : []),
       ]);
-      games.delete(source.matchId);
-    } else await save(technicalAbort(source), null);
+      games.delete(matchId);
+    } else await save(technicalAbort(g), null, [quarantine]);
     console.error(
       JSON.stringify({
         event: "MATCH_ABORTED",
-        matchId: source.matchId,
+        matchId,
         reason,
       }),
     );
     continue;
   }
-  const g = structuredClone(source);
   g.serverEpoch++;
   g.rngState ??= null;
   for (const p of g.players)
@@ -889,7 +880,6 @@ route("post", "/rooms", async (req, res) =>
     );
     const active = current(u.userId);
     if (active) return active;
-    leaveQueue(u.userId);
     const { visibility = "PRIVATE", ...config } = req.body;
     const r = newRoom(u.userId, config, visibility, [
       {
@@ -954,8 +944,7 @@ async function seatInto(u: Session, old: Room, takeBotSeat: boolean) {
   if (slot < 0 && takeBotSeat)
     slot = r.slots.findIndex((m) => m?.participantKind === "BOT");
   if (slot < 0) fail("ROOM_FULL", "房间已满");
-  leaveQueue(u.userId);
-  r.slots[slot] = {
+  seatMember(r, slot, {
     memberId: uid(),
     userId: u.userId,
     displayName: u.displayName,
@@ -964,12 +953,7 @@ async function seatInto(u: Session, old: Room, takeBotSeat: boolean) {
     ready: false,
     connected: bindings.has(u.userId),
     botLevel: null,
-  };
-  r.memberJoinOrder.push(r.slots[slot]!.memberId);
-  if (r.isRematchLobby && !r.slots[slot]!.connected)
-    r.offlineSince[u.userId] = Date.now();
-  clearReady(r);
-  roomChanged(r);
+  });
   await save(null, r);
   return r;
 }
@@ -1031,7 +1015,6 @@ function publicLobby(): PublicLobby {
   list.sort((a, b) => humans(b) - humans(a) || a.openSeats - b.openSeats);
   return { rooms: list.slice(0, 50), online: onlineCount() };
 }
-let publicTimer: NodeJS.Timeout | null = null;
 function publicRoomsChanged() {
   if (publicTimer) return;
   publicTimer = setTimeout(() => {
@@ -1076,7 +1059,6 @@ route("put", "/rooms/:roomId/visibility", async (req, res) =>
 );
 // ---- Random matchmaking: in-memory queue per format. ----
 const MATCH_BOT_FILL_MS = Number(process.env.MATCH_BOT_FILL_MS ?? 30000);
-const queue = new Map<string, { format: MatchFormat; since: number }>();
 function queueStatus(userId: string): MatchQueueStatus {
   const q = queue.get(userId);
   if (!q)
@@ -1170,7 +1152,6 @@ async function matchmake(now = Date.now()) {
   }
 }
 async function startMatched(userIds: string[], format: MatchFormat) {
-  for (const id of userIds) queue.delete(id);
   const slots: Member[] = [];
   for (const id of userIds) {
     const identity = [...ns.sockets.values()].find(
@@ -1219,8 +1200,10 @@ async function startMatched(userIds: string[], format: MatchFormat) {
   r.matchId = g.matchId;
   r.status = "PLAYING";
   await save(g, r);
-  for (const id of userIds)
+  for (const id of userIds) {
+    queue.delete(id);
     emitTo(id, "match:found", { roomId: r.roomId, matchId: g.matchId });
+  }
   queueChanged(format);
 }
 const matchTimer = setInterval(() => {
@@ -1307,7 +1290,7 @@ route("put", "/rooms/:roomId/slots/:slotId/bot", async (req, res) =>
       botLevel: req.body.botLevel,
       botPolicyVersion: BOT_POLICY_VERSION,
     };
-    clearReady(r);
+    clearPreparation(r);
     roomChanged(r);
     await save(null, r);
     return r;
@@ -1320,7 +1303,7 @@ route("delete", "/rooms/:roomId/slots/:slotId/bot", async (req, res) =>
     if (r.slots[slot]?.participantKind !== "BOT")
       fail("FORBIDDEN", "只能请离假想妖", 403);
     r.slots[slot] = null;
-    clearReady(r);
+    clearPreparation(r);
     roomChanged(r);
     await save(null, r);
     return r;
@@ -1352,6 +1335,9 @@ route("post", "/rooms/:roomId/start", async (req, res) =>
       Member,
       Member,
     ];
+    for (const member of members)
+      if (member.participantKind === "BOT")
+        member.botPolicyVersion = BOT_POLICY_VERSION;
     for (let i = 3; i > 0; i--) {
       const j = randomInt(i + 1);
       [members[i], members[j]] = [members[j], members[i]];
@@ -1429,7 +1415,7 @@ route("get", "/matches/:matchId/replay", async (req, res) => {
         botLevel: p.botLevel,
         botPolicyVersion: p.botPolicyVersion ?? null,
       })),
-      events: g.events,
+      events: g.events.map(replayEvent),
       result: g.matchResult,
     },
   });
@@ -1471,7 +1457,7 @@ route("put", "/rooms/:roomId/config", async (req, res) =>
     );
     const r = waiting(req, u, true);
     r.config.format = body.format;
-    clearReady(r);
+    clearPreparation(r);
     roomChanged(r);
     await save(null, r);
     return r;
@@ -2102,6 +2088,7 @@ const interval = setInterval(
                 s,
                 process.env.NODE_ENV === "test" &&
                   process.env.FAST_TEST === "1",
+                d.options.find((o) => o.optionId === optionId)?.type,
               );
               const remaining = readyAt - performance.now();
               if (remaining > 0) await pause(remaining);

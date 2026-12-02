@@ -277,17 +277,27 @@ export function useTableActions(props: TableProps) {
       return;
     }
     held.current.add(key);
-    if (target.closest("button, a, [role=switch]")) return;
+    const navigation = ["ArrowLeft", "ArrowRight", "Home", "End"].includes(
+      e.key,
+    );
+    const handTile = target.closest<HTMLElement>("[data-hand-tile]");
+    if (target.closest("button, a, [role=switch]") && !(handTile && navigation))
+      return;
     if (!actions.can) return;
     e.consume();
+    if (handTile) {
+      // Continue from the focused tile, then let Enter confirm the new selection.
+      actions.select(Number(handTile.dataset.handTile));
+      region.current?.focus({ preventScroll: true });
+    }
     if (actions.modal) {
-      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key))
+      if (navigation)
         actions.move(e.key);
       else if (key === "enter") actions.confirm();
       else if (key === "escape") actions.escape();
       return;
     }
-    if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key))
+    if (navigation)
       actions.move(e.key);
     else if (key === "enter") actions.confirm();
     else if (key === "r") actions.toggleRiichi();

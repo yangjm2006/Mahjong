@@ -140,6 +140,20 @@ test("高级不为便宜的断幺拆掉门前一向听；初级、中级见能�
   for (const l of BOT_LEVELS) assert.equal(play(pon, l), "PON", l);
 });
 
+test("初级和托管 AI 判断吃一筒后的役时，计入一筒和已经碰出的场风", () => {
+  const call: Position["call"] = {
+    from: 3, tile: "p1", options: [{ type: "CHI", tiles: "p23" }],
+  };
+  for (const level of ["BASIC", "STANDARD"] as const) {
+    assert.equal(play({ hand: "m234567p2367s558", call }, level), "PASS");
+    assert.equal(play({
+      hand: "m123p2367s558",
+      melds: { 0: [{ type: "PON", tiles: "z111" }] },
+      call,
+    }, level), "CHI");
+  }
+});
+
 test("大师级知道立直后通过的牌是安全牌；高级不知道", () => {
   // 对家第三巡立直。之后上家切过五索、六筒，没被荣和。手里没有现物，只有六筒是通过的牌。
   const p: Position = {
@@ -195,7 +209,15 @@ test("大师级按役种路线鸣牌：手里还有幺九也敢走断幺", () =>
   const p: Position = {
     hand: "m2345p3467s559z2z3",
     wall: 30,
-    call: { from: 3, tile: "p5", options: [{ type: "CHI", tiles: "p46" }] },
+    call: {
+      from: 3,
+      tile: "p5",
+      options: [
+        { type: "CHI", tiles: "p34" },
+        { type: "CHI", tiles: "p46" },
+        { type: "CHI", tiles: "p67" },
+      ],
+    },
   };
   const r = all(p);
   assert.equal(r.MASTER, "CHI");

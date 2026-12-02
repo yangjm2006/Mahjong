@@ -1,5 +1,6 @@
 import React, {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -16,6 +17,7 @@ import {
 import { Avatar } from "./Avatar";
 import { RatingDeltaCell, RatingSummary } from "./rating-view";
 import { Tile } from "./Tile";
+import { Melds } from "./Melds";
 import { TableView, useTableMode } from "./TableView";
 import { useFullscreen } from "./use-fullscreen";
 import { SoundToggles } from "./sound-toggles";
@@ -29,33 +31,10 @@ import { musicMood } from "./music-mood";
 import { DISCARD_LANDS_AFTER, RESULT_HOLD } from "./table3d/timing";
 import { CallChoices, ResponseSource } from "./turn-feedback";
 import { responseTarget } from "../../shared/game-feedback";
-import { formatName } from "./history-pages";
+import { yakuName } from "../../shared/yaku-catalog";
+import { actionNames, formatName, resultNames } from "./match-labels";
 import { useTableActions } from "./use-table-actions";
 import type { TableContext } from "./table-actions";
-export const actionNames: Record<string, string> = {
-  DISCARD: "打出",
-  RIICHI_DISCARD: "立直并打出",
-  TSUMO: "自摸",
-  RON: "荣和",
-  PASS: "过",
-  PON: "碰",
-  CHI: "吃",
-  ANKAN: "暗杠",
-  KAKAN: "加杠",
-  DAIMINKAN: "明杠",
-  ABORT_KYUUSHU: "九种九牌",
-};
-export const resultNames: Record<string, string> = {
-  TSUMO: "自摸",
-  RON: "荣和",
-  EXHAUSTIVE_DRAW: "荒牌流局",
-  NAGASHI_MANGAN: "流局满贯",
-  ABORT_KYUUSHU: "九种九牌",
-  ABORT_FOUR_WINDS: "四风连打",
-  ABORT_FOUR_RIICHI: "四家立直",
-  ABORT_FOUR_KANS: "四杠散了",
-  ABORT_TRIPLE_RON: "三家和",
-};
 const endNames: Record<string, string> = {
   BANKRUPTCY: "有人被击飞",
   DEALER_AGARI_YAME: "庄家和牌后收场",
@@ -76,6 +55,7 @@ export function Game({
   authorized,
   emit,
   setError,
+  onHome,
   onNew,
   onRematch,
   onReplay,
@@ -94,6 +74,7 @@ export function Game({
   emit: (e: string, p: any, id?: string) => Promise<any>;
   setError: (s: string) => void;
   onNew: () => void;
+  onHome: () => void;
   onRematch?: () => void;
   onReplay: () => void;
   /** Table sounds are on (the player's setting; off by default). */
@@ -174,13 +155,25 @@ export function Game({
   const can = a.can,
     d = v.self.decision,
     options = d?.options ?? [];
-  const [now, setNow] = useState(performance.now()),
-    [details, setDetails] = useState(false);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(performance.now()), 200);
-    return () => clearInterval(timer);
-  }, []);
-  const time = d ? Math.max(0, Math.ceil(a.remaining() / 1000)) : null;
+  const deadline = d?.deadlineAt ?? v.hand.resultDisplayUntil;
+  const [seconds, setSeconds] = useState(0);
+  useLayoutEffect(() => {
+    if (deadline === null) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const remaining = deadline - a.serverNow();
+      const secondsLeft = Math.max(0, Math.ceil(remaining / 1000));
+      setSeconds(secondsLeft);
+      if (secondsLeft > 0) {
+        // Wake at the next displayed second, including the exact action deadline.
+        const delay = remaining - (secondsLeft - 1) * 1000;
+        timer = setTimeout(tick, Math.ceil(delay));
+      }
+    };
+    tick();
+    return () => clearTimeout(timer);
+  }, [a, deadline, frame]);
+  const time = d ? seconds : null;
   const selectedOption = a.selectedOption;
   const hand = v.hand,
     self = v.viewerSeat,
@@ -217,6 +210,11 @@ export function Game({
     ),
   ];
   const target = responseTarget(v);
+  const meldChoice = modal?.options[0]?.type;
+  const showMeldChoices =
+    target && modal && meldChoice &&
+    ["CHI", "PON", "DAIMINKAN"].includes(meldChoice) &&
+    modal.options.every((o) => o.type === meldChoice);
   const availableResponses = [
     ...new Set(
       options
@@ -364,6 +362,7 @@ export function Game({
                   <button
                     className={`secondary ${riichi ? "chosen" : ""}`}
                     disabled={!can}
+                    aria-pressed={riichi}
                     onClick={() => a.toggleRiichi()}
                   >
                     立直
@@ -405,44 +404,18 @@ export function Game({
               </div>
             </div>
             <div className="own-hand">
-              {tiles.map((t) => (
+              {ownTiles.map((t) => (
                 <Tile
                   key={t}
                   tile={t}
                   selected={selected === t}
-                  disabled={
-                    !can ||
-                    !options.some(
-                      (o) =>
-                        o.type === (riichi ? "RIICHI_DISCARD" : "DISCARD") &&
-                        o.tile === t,
-                    )
-                  }
+                  disabled={!can || !playable.has(t)}
                   onPointerDown={(e) => controls.tilePointerDown(e, t)}
                   onClick={(e) => controls.tileClick(e, t)}
                   style={place(t)}
+                  mark={t === v.self.drawnTile}
                 />
               ))}
-              {v.self.drawnTile !== null && (
-                <Tile
-                  tile={v.self.drawnTile}
-                  selected={selected === v.self.drawnTile}
-                  disabled={
-                    !can ||
-                    !options.some(
-                      (o) =>
-                        o.type === (riichi ? "RIICHI_DISCARD" : "DISCARD") &&
-                        o.tile === v.self.drawnTile,
-                    )
-                  }
-                  onPointerDown={(e) =>
-                    controls.tilePointerDown(e, v.self.drawnTile!)
-                  }
-                  onClick={(e) => controls.tileClick(e, v.self.drawnTile!)}
-                  style={place(v.self.drawnTile)}
-                  mark
-                />
-              )}
             </div>
             <div className="hand-footer">
               <span>
@@ -490,18 +463,7 @@ export function Game({
               <input
                 type="checkbox"
                 checked={a.autoDiscard}
-                disabled={
-                  !a.autoDiscard &&
-                  (!a.fresh ||
-                    !network ||
-                    !binding ||
-                    v.self.desiredControl !== "HUMAN" ||
-                    v.players[self].effectiveControl !== "HUMAN" ||
-                    d?.owner === "AI" ||
-                    d?.disabledReason === "CONTROL_PENDING" ||
-                    v.status !== "RUNNING" ||
-                    pending)
-                }
+                disabled={!a.autoDiscard && !a.canEnableAutomatic}
                 onChange={(e) => a.setAutomatic("discard", e.target.checked)}
               />
               自动摸切
@@ -510,18 +472,7 @@ export function Game({
               <input
                 type="checkbox"
                 checked={a.noCall}
-                disabled={
-                  !a.noCall &&
-                  (!a.fresh ||
-                    !network ||
-                    !binding ||
-                    v.self.desiredControl !== "HUMAN" ||
-                    v.players[self].effectiveControl !== "HUMAN" ||
-                    d?.owner === "AI" ||
-                    d?.disabledReason === "CONTROL_PENDING" ||
-                    v.status !== "RUNNING" ||
-                    pending)
-                }
+                disabled={!a.noCall && !a.canEnableAutomatic}
                 onChange={(e) => a.setAutomatic("noCall", e.target.checked)}
               />
               不鸣牌
@@ -597,7 +548,7 @@ export function Game({
               </>
             ) : (
               <>
-                {target && (
+                {target && !showMeldChoices && (
                   <ResponseSource
                     source={target}
                     prompt="选好后确认；取消不等于过"
@@ -612,13 +563,9 @@ export function Game({
                   </p>
                 )}
 
-                {target &&
-                modal.options.every((o) =>
-                  ["CHI", "PON", "DAIMINKAN"].includes(o.type),
-                ) &&
-                new Set(modal.options.map((o) => o.type)).size === 1 ? (
+                {showMeldChoices ? (
                   <CallChoices
-                    type={modal.options[0].type}
+                    type={meldChoice}
                     target={target}
                     options={modal.options}
                     disabled={!can}
@@ -677,20 +624,13 @@ export function Game({
               </h2>
               <p className="modal-sub">这一局，落定</p>
               <HandResult
+                key={v.lastHandResult.settlementId}
                 result={v.lastHandResult}
                 view={v}
-                details={details}
-                setDetails={setDetails}
               />
               <p className="auto-next">
                 {v.matchResult ? "稍后揭晓全场" : "下一局"}，{" "}
-                {Math.max(
-                  0,
-                  Math.ceil(
-                    ((hand.resultDisplayUntil ?? 0) - a.serverNow()) / 1000,
-                  ),
-                )}{" "}
-                秒
+                {seconds} 秒
               </p>
             </section>
           </div>
@@ -745,6 +685,9 @@ export function Game({
               <button className="text-button" onClick={onNew}>
                 换张桌子
               </button>
+              <button className="text-button" onClick={onHome}>
+                返回首页
+              </button>
             </div>
           </section>
         </div>
@@ -755,14 +698,11 @@ export function Game({
 function HandResult({
   result: r,
   view: v,
-  details,
-  setDetails,
 }: {
   result: Result;
   view: MatchView;
-  details: boolean;
-  setDetails: (b: boolean) => void;
 }) {
+  const [details, setDetails] = useState(false);
   return (
     <>
       {r.wins.map((w) => (
@@ -777,18 +717,28 @@ function HandResult({
                   : "流局满贯"}
             </small>
           </h3>
-          <div className="reveal-tiles">
-            {r.revealedHands
-              .find((h) => h.seat === w.winnerSeat)
-              ?.concealedTiles.map((t) => (
-                <Tile key={t} tile={t} small />
-              ))}
-            {w.winningTile !== null && <Tile tile={w.winningTile} mark small />}
+          <div className="result-hand">
+            <div className="reveal-tiles">
+              {r.revealedHands
+                .find((h) => h.seat === w.winnerSeat)
+                ?.concealedTiles.map((t) => (
+                  <Tile key={t} tile={t} small />
+                ))}
+              {w.winningTile !== null && (
+                <Tile tile={w.winningTile} mark small />
+              )}
+            </div>
+            {v.hand.seats[w.winnerSeat].melds.length > 0 && (
+              <Melds
+                melds={v.hand.seats[w.winnerSeat].melds}
+                owner={w.winnerSeat}
+              />
+            )}
           </div>
           <div className="yaku-list">
             {w.yaku.map((y, i) => (
               <span key={i}>
-                {y.name}{" "}
+                {yakuName(y)}{" "}
                 <b>
                   {y.yakumanMultiplier
                     ? `${y.yakumanMultiplier} 倍役满`
@@ -839,9 +789,15 @@ function HandResult({
           </div>
         ))}
       </div>
-      <button className="text-button" onClick={() => setDetails(!details)}>
-        {details ? "收起" : "展开"}点数往来 {details ? "−" : "＋"}
-      </button>
+      {r.transfers.length > 0 && (
+        <button
+          className="text-button"
+          aria-expanded={details}
+          onClick={() => setDetails(!details)}
+        >
+          {details ? "收起" : "展开"}点数往来 {details ? "−" : "＋"}
+        </button>
+      )}
       {details && (
         <div className="ledger">
           {r.transfers.map((t) => (

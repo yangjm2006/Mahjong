@@ -7,13 +7,26 @@ import { PNG } from "pngjs";
 import { deflateSync } from "node:zlib";
 import { normalizeAvatar } from "../backend/src/social/avatar-image.ts";
 import { fixture } from "./social-fixture.ts";
-import { YAKU_CATALOG, exampleHand } from "../shared/yaku-catalog.ts";
+import { YAKU_CATALOG, exampleHand, yakuName } from "../shared/yaku-catalog.ts";
 import {
   score,
   SUPPORTED_YAKU_IDS,
   type ScoreContext,
 } from "../backend/src/rules.ts";
 import { kind, type Meld } from "../shared/types.ts";
+test("settlement names match the rulebook and retain special waits and wind directions", () => {
+  assert.equal(
+    yakuName({ yakuId: "CHANTA", name: "混全帯幺九" }),
+    "混全带幺九",
+  );
+  assert.equal(
+    yakuName({ yakuId: "YAKUHAI_SEAT_WIND", name: "自風 東" }),
+    "役牌·自风（东）",
+  );
+  for (const id of ["SUUANKOU", "四暗刻単騎"])
+    assert.equal(yakuName({ yakuId: id, name: "四暗刻単騎" }), "四暗刻单骑");
+  assert.equal(yakuName({ yakuId: "unknown", name: "其他役" }), "其他役");
+});
 function chunk(type: string, data: Buffer) {
   const body = Buffer.concat([Buffer.from(type), data]);
   let crc = 0xffffffff;

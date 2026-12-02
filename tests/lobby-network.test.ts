@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { DatabaseSync } from "node:sqlite";
 import { io, type Socket } from "socket.io-client";
 import type { MatchFound, PublicLobby, Room } from "../shared/types.ts";
 
@@ -249,4 +250,39 @@ test("two waiting players get bots after the fill delay; cancel and disconnect l
   await delay(1500);
   await lone.login("独行回来");
   assert.equal((await lone.api("GET", "/match/queue")).data.queued, false);
+});
+
+test("failed room writes preserve the original queue positions until a match is committed", async (t) => {
+  const a = await login("排队甲"),
+    b = await login("排队乙");
+  const db = new DatabaseSync(join(dir, "db.sqlite"));
+  t.after(() => {
+    db.exec("DROP TRIGGER IF EXISTS pause_new_rooms");
+    db.close();
+  });
+  db.exec(`CREATE TRIGGER pause_new_rooms BEFORE INSERT ON documents
+    WHEN NEW.kind = 'room' AND NOT EXISTS (SELECT 1 FROM documents WHERE kind = 'room' AND id = NEW.id)
+    BEGIN SELECT RAISE(ABORT, 'room storage interrupted'); END`);
+  const queued = await a.api("POST", "/match/queue", { format: "EAST_ONLY" });
+  const create = await a.api("POST", "/rooms", {
+    format: "EAST_ONLY",
+    rulesetId: "riichi-4p-v1.0",
+    timePresetId: "standard-v1",
+  });
+  assert.equal(create.status, 503);
+  assert.deepEqual((await a.api("GET", "/match/queue")).data, queued.data);
+
+  const partner = await b.api("POST", "/match/queue", { format: "EAST_ONLY" });
+  await until(() => output.includes('"event":"MATCH_ERROR","message":"room storage interrupted"'));
+  for (const [client, original] of [[a, queued], [b, partner]] as const) {
+    const status = (await client.api("GET", "/match/queue")).data;
+    assert.equal(status.since, original.data.since);
+    assert.equal(status.waiting, 2);
+    assert.equal(client.found, null);
+  }
+  db.exec("DROP TRIGGER pause_new_rooms");
+  const found = await Promise.all([a, b].map((c) => until(() => c.found)));
+  assert.equal(found[0].matchId, found[1].matchId);
+  assert.equal((await a.api("GET", "/match/queue")).data.queued, false);
+  for (const c of [a, b]) c.socket.disconnect();
 });

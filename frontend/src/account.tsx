@@ -24,6 +24,7 @@ export function AccountPanel({
   history,
   friends,
   friendsBadge = 0,
+  hidden = false,
 }: {
   section?: ProfileSection;
   onSection?: (s: ProfileSection) => void;
@@ -32,6 +33,7 @@ export function AccountPanel({
   /** 好友分区的内容；只有正式账号且好友功能开着时才有。 */
   friends?: React.ReactNode;
   friendsBadge?: number;
+  hidden?: boolean;
   socialCapabilities?: Partial<SocialCapabilities>;
   onProfileUpdated?: () => Promise<void>;
   page: AccountPage;
@@ -65,9 +67,10 @@ export function AccountPanel({
   const pending = useRef(new Map<string, { body: string; id: string }>());
   const clock = useRef(new AuthClock());
   useEffect(() => {
+    if (page !== "register" && page !== "reset") return;
     const timer = setInterval(() => setNow(clock.current.now()), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [page]);
   async function call<T = any>(
     path: string,
     body: Record<string, unknown>,
@@ -239,7 +242,7 @@ export function AccountPanel({
     change: "修改密码",
   }[page];
   return (
-    <main className={`account-page${shown !== "profile" ? " wide" : ""}`}>
+    <main hidden={hidden} className={`account-page${shown !== "profile" ? " wide" : ""}`}>
       <button className="text-button" onClick={onCancel}>
         返回
       </button>

@@ -214,6 +214,15 @@ test("all inputs and same-frame repeats share a synchronous decision lock", () =
   assert.equal(sent.length, 1);
   assert.equal(sent[0].payload.optionId, "discard-18");
 });
+test("manual selection only promises automatic play when a mode is enabled", () => {
+  const h = setup();
+  h.a.select(16);
+  assert.equal(h.a.autoStatus, "");
+  h.a.setAutomatic("discard", true);
+  assert.match(h.a.autoStatus, /下一手照旧自动/);
+  h.a.setAutomatic("discard", false);
+  assert.equal(h.a.autoStatus, "");
+});
 test("manual choice wins before timeout and cannot be rescheduled by viewSeq", () => {
   const h = setup();
   h.a.setAutomatic("discard", true);

@@ -5,9 +5,10 @@ import {
   AUTOPILOT_BOT_LEVEL,
   type BotLevel,
   type MatchView,
+  type Meld,
   type Option,
 } from "../../shared/types.ts";
-import { shanten, hand, terminal } from "./rules.ts";
+import { shanten, hand, kuikaeKinds, terminal } from "./rules.ts";
 import { chooseStrong, finalStage } from "./bot-strong.ts";
 export { finalStage };
 /** The level a seat plays at: an AI 牌友 uses its own, a hosted human seat uses 中级. */
@@ -104,14 +105,7 @@ export function chooseBot(view: MatchView): string {
       );
     const protectLead =
       !basic && finalStage(view) && leading && view.players[s].points >= 30000;
-    // A leading final-stage hand may already win without putting another 1,000 points at risk.
-    const dama =
-      shanten(
-        tiles.filter((t) => t !== best.tile),
-        melds,
-        s,
-      ) === 0;
-    if (riichi && !defend && !(protectLead && dama)) return riichi.optionId;
+    if (riichi && !defend && !protectLead) return riichi.optionId;
     const kan = opts.find((o) => o.type === "ANKAN");
     if (kan && (basic || !threat.length)) return kan.optionId;
     const kakan = opts.find((o) => o.type === "KAKAN");
@@ -119,52 +113,51 @@ export function chooseBot(view: MatchView): string {
     return best.optionId;
   }
   const pass = opts.find((o) => o.type === "PASS")!;
-  if (threat.length && !basic) return pass.optionId;
+  const last = view.hand.lastDiscard;
+  if (!last || (threat.length && !basic)) return pass.optionId;
   const before = shanten(tiles, melds, s);
   let best: Option = pass,
     bestSt = before;
-  for (const o of opts.filter(
-    (o) => o.type === "PON" || o.type === "CHI" || o.type === "DAIMINKAN",
-  )) {
-    const k = kind(o.consumedTiles![0]);
-    const yakuhai =
-      o.type !== "CHI" &&
-      (k >= 31 ||
-        k === 27 + ((s - view.hand.dealerSeat + 4) % 4) ||
-        k === 27 + ["EAST", "SOUTH", "WEST"].indexOf(view.hand.roundWind));
-    const tanyao =
-      tiles.every((t) => !terminal(kind(t))) &&
-      melds.every((m) => m.tiles.every((t) => !terminal(kind(t))));
-    if (
-      !yakuhai &&
-      !tanyao &&
-      !melds.some((m) => m.type !== "ANKAN" && kind(m.tiles[0]) >= 31)
-    )
-      continue;
-    const remaining = tiles.filter((t) => !o.consumedTiles!.includes(t));
-    const extra = {
+  const seatWind = 27 + ((s - view.hand.dealerSeat + 4) % 4);
+  const roundWind = 27 + ["EAST", "SOUTH", "WEST"].indexOf(view.hand.roundWind);
+  for (const o of opts) {
+    if (o.type !== "PON" && o.type !== "CHI" && o.type !== "DAIMINKAN") continue;
+    const consumed = o.consumedTiles!;
+    const remaining = tiles.filter((t) => !consumed.includes(t));
+    const extra: Meld = {
       meldId: "bot",
-      type: o.type as "PON",
-      tiles: o.consumedTiles!,
-      sourceSeat: null,
-      sourceDiscardId: null,
-      calledTile: null,
+      type: o.type,
+      tiles: [...consumed, last.tile],
+      sourceSeat: last.seat,
+      sourceDiscardId: last.discardId,
+      calledTile: last.tile,
       addedTile: null,
     };
+    const afterMelds = [...melds, extra];
+    const yakuhai = afterMelds.some((m) => {
+      const k = kind(m.tiles[0]);
+      return m.type !== "CHI" && (k >= 31 || k === seatWind || k === roundWind);
+    });
+    const tanyao =
+      remaining.every((t) => !terminal(kind(t))) &&
+      afterMelds.every((m) => m.tiles.every((t) => !terminal(kind(t))));
+    if (!yakuhai && !tanyao) continue;
     let st = Infinity;
-    if (o.type === "DAIMINKAN") st = shanten(remaining, [...melds, extra], s);
-    else
+    if (o.type === "DAIMINKAN") st = shanten(remaining, afterMelds, s);
+    else {
+      const banned = kuikaeKinds(o.type, consumed, last.tile);
       for (const tile of remaining) {
-        if (kind(tile) === k && o.type === "PON") continue;
+        if (banned.includes(kind(tile))) continue;
         st = Math.min(
           st,
           shanten(
             remaining.filter((t) => t !== tile),
-            [...melds, extra],
+            afterMelds,
             s,
           ),
         );
       }
+    }
     if (st < bestSt) {
       bestSt = st;
       best = o;

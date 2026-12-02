@@ -50,8 +50,9 @@ export async function migrateAuth(
     if (!rows.length) break;
     for (const row of rows) {
       cursor = row.id;
-      for (const p of row.data.players ?? [])
-        if (p.userId)
+      if (!Array.isArray(row.data.players)) continue;
+      for (const p of row.data.players)
+        if (p?.userId)
           candidate(p.userId, p.displayName, row.data.createdAt ?? 0, "match");
     }
   }

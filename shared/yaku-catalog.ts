@@ -1,4 +1,4 @@
-import { kind, type Seat } from "./types";
+import { kind, type Seat, type Yaku } from "./types";
 export interface YakuExample {
   id: string;
   name: string;
@@ -396,6 +396,27 @@ export const YAKU_CATALOG: YakuExample[] = [
     { winning: "m4", context: { tsumo: true, first: true } },
   ),
 ];
+const yakuNames = new Map(YAKU_CATALOG.map((y) => [y.id, y.name]));
+const specialWaits = new Map([
+  ["国士無双十三面", "国士无双十三面"],
+  ["四暗刻単騎", "四暗刻单骑"],
+  ["純正九蓮宝燈", "纯正九莲宝灯"],
+]);
+
+export function yakuName(yaku: Pick<Yaku, "yakuId" | "name">) {
+  const special = specialWaits.get(yaku.name);
+  if (special) return special;
+  const name = yakuNames.get(yaku.yakuId) ?? yaku.name;
+  if (
+    yaku.yakuId === "YAKUHAI_ROUND_WIND" ||
+    yaku.yakuId === "YAKUHAI_SEAT_WIND"
+  ) {
+    const wind = yaku.name.match(/[東东南西北]$/)?.[0];
+    if (wind) return `${name}（${wind === "東" ? "东" : wind}）`;
+  }
+  return name;
+}
+
 /** Allocate genuine distinct physical tiles, avoiding red fives unless all four are used. */
 export function exampleHand(example: Pick<YakuExample, "groups" | "winning">) {
   const used = new Map<number, number>();

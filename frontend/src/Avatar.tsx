@@ -2,9 +2,10 @@ import React from "react";
 import {
   AVATARS,
   DEFAULT_AVATAR,
-  uploadedAvatarSchema,
-} from "../../shared/social";
+  UPLOADED_AVATAR_PATTERN,
+} from "../../shared/avatars";
 export function Avatar({ id, label }: { id?: string; label?: string }) {
+  const uploaded = !!id && UPLOADED_AVATAR_PATTERN.test(id);
   const avatar =
     AVATARS.find((a) => a.id === id) ??
     AVATARS.find((a) => a.id === DEFAULT_AVATAR)!;
@@ -13,13 +14,13 @@ export function Avatar({ id, label }: { id?: string; label?: string }) {
       className="profile-avatar"
       src={
         (import.meta.env?.BASE_URL ?? "/") +
-        (uploadedAvatarSchema.safeParse(id).success
+        (uploaded
           ? "api/v2/avatars/" + id
           : "avatars/" + avatar.id + ".svg")
       }
       alt={
         label ??
-        (uploadedAvatarSchema.safeParse(id).success
+        (uploaded
           ? "自定义头像"
           : avatar.name + "头像")
       }

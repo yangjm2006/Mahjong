@@ -2,7 +2,7 @@ import { createServer } from "vite";
 import { resolve } from "node:path";
 import { writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { fixture } from "../tests/v42-fixture.ts";
+import { fixture, openKanResult } from "../tests/v42-fixture.ts";
 // The desktop bundled Playwright can be supplied without changing production dependencies.
 const playwrightModule = process.env.PLAYWRIGHT_MODULE ?? "playwright";
 const pw = await import(playwrightModule);
@@ -198,6 +198,54 @@ try {
         await page.getByRole("button", { name: /^打出/ }).focus();
         await page.keyboard.press("Enter");
         assert.equal(await count(), 1);
+      },
+    );
+    await check(
+      "settlement shows the whole hand and the added kan from the opposite seat",
+      async () => {
+        await reset();
+        const result = openKanResult();
+        await page.evaluate(
+          (state: typeof result) => (window as any).v42.result(state),
+          result,
+        );
+        const hand = page.locator(".result-modal .result-hand");
+        await hand.waitFor({ state: "visible" });
+        assert.equal(await hand.getByRole("img").count(), 15);
+        assert.match(
+          await page.locator(".result-modal .yaku-list").innerText(),
+          /三色同顺/,
+        );
+        const kan = hand.getByRole("group", { name: "加杠" });
+        assert.equal(
+          await kan.locator(":scope > :nth-child(2) .called-tile").count(),
+          2,
+        );
+        assert.equal(await hand.locator(".tile.drawn").count(), 1);
+        const ledger = page.getByRole("button", { name: /点数往来/ });
+        await ledger.click();
+        assert.equal(await ledger.getAttribute("aria-expanded"), "true");
+        await page.setViewportSize({ width: 390, height: 844 });
+        const panel = page.locator(".result-modal");
+        assert.equal(
+          await panel.evaluate(
+            (el: HTMLElement) => el.scrollWidth <= el.clientWidth,
+          ),
+          true,
+        );
+        await page.setViewportSize({ width: 1440, height: 1100 });
+      },
+    );
+    await check(
+      "pointer selection can continue with arrows and Enter",
+      async () => {
+        await reset();
+        await tile(16).click();
+        await page.keyboard.press("ArrowRight");
+        assert.equal(await tile(17).getAttribute("aria-pressed"), "true");
+        assert.equal(await count(), 0);
+        await page.keyboard.press("Enter");
+        assert.equal(await eventOption(), "discard-17");
       },
     );
     await check(

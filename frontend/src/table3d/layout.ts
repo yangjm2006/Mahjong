@@ -1,7 +1,9 @@
 // Pure scene layout: MatchView → world transforms for every visible tile.
 // No React, no WebGL; safe to run in Node tests.
 import { Euler, Quaternion, Vector3 } from "three";
-import type { MatchView, Meld, Seat } from "../../../shared/types";
+import type { MatchView, Seat } from "../../../shared/types";
+import { meldDisplay, relativeSeat } from "../../../shared/game-feedback";
+export { meldDisplay, relativeSeat } from "../../../shared/game-feedback";
 
 /** World units: one tile is 1 wide. */
 export const TILE = { width: 1, height: 1.36, thickness: 0.78, radius: 0.08 };
@@ -74,8 +76,6 @@ export function seatQuaternion(relative: number) {
     (relative * Math.PI) / 2,
   );
 }
-export const relativeSeat = (seat: number, viewer: number) =>
-  (seat - viewer + 4) % 4;
 
 function place(
   out: TilePlacement[],
@@ -97,40 +97,6 @@ function place(
 }
 const round = (n: number) => Math.round(n * 1e4) / 1e4;
 const lying = TILE.thickness / 2;
-
-/** Display order of a meld's tiles, left → right, with the sideways ones marked. */
-export function meldDisplay(meld: Meld, owner: Seat) {
-  const relation =
-    meld.sourceSeat === null ? null : relativeSeat(meld.sourceSeat, owner);
-  if (meld.type === "ANKAN")
-    return meld.tiles.map((tile, i) => ({
-      tile,
-      sideways: false,
-      stacked: false,
-      back: i === 0 || i === 3,
-    }));
-  const base = meld.tiles.filter((t) => t !== meld.addedTile);
-  const called = meld.calledTile;
-  const rest = base.filter((t) => t !== called);
-  // Kamicha (left, 3) → leftmost; toimen (2) → second; shimocha (1) → rightmost.
-  const at = relation === 3 ? 0 : relation === 2 ? 1 : rest.length;
-  const order = called === null ? rest : [...rest];
-  if (called !== null) order.splice(at, 0, called);
-  const tiles = order.map((tile) => ({
-    tile,
-    sideways: tile === called,
-    stacked: false,
-    back: false,
-  }));
-  if (meld.type === "KAKAN" && meld.addedTile !== null)
-    tiles.splice(tiles.findIndex((t) => t.sideways) + 1, 0, {
-      tile: meld.addedTile,
-      sideways: true,
-      stacked: true,
-      back: false,
-    });
-  return tiles;
-}
 
 export function layoutTable(
   view: MatchView,

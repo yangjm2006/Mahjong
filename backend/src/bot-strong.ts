@@ -7,7 +7,7 @@ import {
   type Option,
   type Seat,
 } from "../../shared/types.ts";
-import { shanten, hand, terminal, closed, score, waits } from "./rules.ts";
+import { closed, hand, kuikaeKinds, score, shanten, terminal, waits } from "./rules.ts";
 import { learnedDanger, learnedLoss, learnedTenpai } from "./bot-learned.ts";
 
 /**
@@ -788,12 +788,7 @@ function respond(c: Ctx): string {
       continue;
     }
     // 喰い替え: the called tile, or the far end of the same run, cannot follow the call.
-    const banned = [called];
-    if (o.type === "CHI") {
-      const ks = consumed.map(kind).sort((a, b) => a - b);
-      if (ks[0] === called + 1 && called % 9 <= 5) banned.push(called + 3);
-      if (ks[1] === called - 1 && called % 9 >= 3) banned.push(called - 3);
-    }
+    const banned = kuikaeKinds(o.type, consumed, last.tile);
     let after: Shape | null = null,
       afterRest: number[] = [];
     for (const t of remaining) {

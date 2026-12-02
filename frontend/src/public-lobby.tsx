@@ -5,12 +5,13 @@ import type {
   PublicLobby,
 } from "../../shared/types";
 import { Avatar } from "./Avatar";
-import { formatName } from "./history-pages";
+import { formatName } from "./match-labels";
 
 function useNow(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return;
+    setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [active]);
@@ -25,12 +26,14 @@ const clock = (ms: number) => {
 export function MatchPanel({
   status,
   disabled,
+  cancelDisabled,
   formats,
   onStart,
   onCancel,
 }: {
   status: MatchQueueStatus | null;
   disabled: boolean;
+  cancelDisabled: boolean;
   formats: MatchFormat[];
   onStart: (format: MatchFormat) => void;
   onCancel: () => void;
@@ -40,11 +43,11 @@ export function MatchPanel({
   if (status?.queued) {
     const fillIn = status.botFillAt === null ? null : status.botFillAt - now;
     return (
-      <div className="match-waiting" role="status" aria-live="polite">
+      <div className="match-waiting">
         <div className="match-waiting-head">
           <span className="match-pulse" aria-hidden="true" />
-          <strong>正在找牌友</strong>
-          <span className="match-clock">{clock(now - status.since!)}</span>
+          <strong role="status">正在找牌友</strong>
+          <span className="match-clock" role="timer" aria-label="已等待时长">{clock(now - status.since!)}</span>
         </div>
         <p>
           {formatName(status.format!)} ·{" "}
@@ -57,7 +60,7 @@ export function MatchPanel({
               ? `；${Math.ceil(fillIn / 1000)} 秒后由假想妖补位`
               : "；假想妖正在入座")}
         </p>
-        <button className="secondary" onClick={onCancel}>
+        <button className="secondary" disabled={cancelDisabled} onClick={onCancel}>
           不等了
         </button>
       </div>

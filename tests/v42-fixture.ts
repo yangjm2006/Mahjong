@@ -1,7 +1,13 @@
-import { createGame, project, quad } from "../backend/src/engine.ts";
+import {
+  createGame,
+  project,
+  quad,
+  settle,
+  winFor,
+} from "../backend/src/engine.ts";
 import type { Frame } from "../shared/types.ts";
-export function fixture(): Frame {
-  const g = createGame(
+function fixtureGame() {
+  return createGame(
     "v42",
     quad((s) => ({
       memberId: String(s),
@@ -13,7 +19,31 @@ export function fixture(): Frame {
       botLevel: null,
     })),
   );
-  const v = project(g, 0);
+}
+export function openKanResult() {
+  const game = fixtureGame();
+  game.interrupted = true;
+  const player = game.players[0];
+  player.tiles = [0, 4, 8, 36, 40, 44, 72, 76, 80, 108];
+  player.drawn = 109;
+  player.melds = [
+    {
+      meldId: "kan",
+      type: "KAKAN",
+      tiles: [124, 125, 126, 127],
+      sourceSeat: 2,
+      sourceDiscardId: "called",
+      calledTile: 126,
+      addedTile: 127,
+    },
+  ];
+  const win = winFor(game, 0, player.drawn, null);
+  if (!win) throw new Error("Expected a winning hand");
+  settle(game, "TSUMO", [win]);
+  return project(game, 0);
+}
+export function fixture(): Frame {
+  const v = project(fixtureGame(), 0);
   v.matchId = "match-v42";
   v.hand.handId = "hand-v42";
   v.hand.window!.windowId = "window-v42";

@@ -856,6 +856,14 @@ test(
           const g = JSON.parse(row.payload);
           assert.equal(g.status, "RUNNING");
           g.wall.push(g.wall[0]);
+          const missingPlayers = {
+            matchId: "missing-roster",
+            roomId: made.room.roomId,
+            status: "RUNNING",
+          };
+          db.prepare(
+            "INSERT INTO documents(kind,id,payload,updated_at) VALUES('match',?,?,?)",
+          ).run(missingPlayers.matchId, JSON.stringify(missingPlayers), Date.now());
           db.prepare(
             "UPDATE documents SET payload=? WHERE kind='match' AND id=?",
           ).run(JSON.stringify(g), made.matchId);
@@ -878,6 +886,15 @@ test(
           const verify = new DatabaseSync(join(dir, "db.sqlite"), {
             readOnly: true,
           });
+          const archived = verify.prepare(
+            "SELECT payload FROM documents WHERE kind='quarantine' AND id=?",
+          ).get(missingPlayers.matchId);
+          assert.deepEqual(JSON.parse(String(archived?.payload)), missingPlayers);
+          assert.equal(
+            verify.prepare("SELECT reason FROM migration_issues WHERE match_id=?")
+              .get(missingPlayers.matchId)?.reason,
+            "INVALID_PLAYERS",
+          );
           const a = JSON.parse(
             (
               verify

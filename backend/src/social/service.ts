@@ -19,6 +19,7 @@ import {
   type RoomInvitation,
 } from "../../../shared/social.ts";
 import type { Room, Member } from "../../../shared/types.ts";
+import { seatMember } from "../lobby.ts";
 const MIN = 60000,
   HOUR = 60 * MIN,
   DAY = 24 * HOUR;
@@ -1126,12 +1127,7 @@ export class SocialService {
               connected: this.hooks.connected(s.userId),
               botLevel: null,
             };
-            room.slots[slot] = member;
-            room.memberJoinOrder.push(member.memberId);
-            for (const m of room.slots)
-              if (m?.participantKind === "HUMAN") m.ready = false;
-            room.roomVersion++;
-            room.roomViewSeq++;
+            seatMember(room, slot, member, this.now());
             await tx.query(
               "UPDATE documents SET payload=?,updated_at=" +
                 (this.store.pool ? "CURRENT_TIMESTAMP" : "?") +
@@ -1375,11 +1371,23 @@ export class SocialService {
     }
     await this.publish(targets, "PRESENCE");
   }
-  roomPresenceChanged(room: Room) {
-    this.presenceSeq++;
-    void this.notifyRelated(
-      room.slots.flatMap((m) => (m?.userId ? [m.userId] : [])),
+  roomPresenceChanged(previous: Room | undefined, room: Room) {
+    const participants = (r?: Room) =>
+      new Set(
+        r?.status === "WAITING" || r?.status === "PLAYING"
+          ? r.slots.flatMap((m) => (m?.userId ? [m.userId] : []))
+          : [],
+      );
+    const before = participants(previous);
+    const after = participants(room);
+    const changed = [...new Set([...before, ...after])].filter(
+      (id) =>
+        previous?.status !== room.status || before.has(id) !== after.has(id),
     );
+    if (changed.length) {
+      this.presenceSeq++;
+      void this.notifyRelated(changed);
+    }
   }
   async touch(hash: string) {
     const s = this.auth.resolveHash(hash);

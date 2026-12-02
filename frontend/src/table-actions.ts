@@ -384,22 +384,23 @@ export class TableActions {
       }
     }
   }
+  get canEnableAutomatic() {
+    const v = this.context?.frame.state;
+    return !!(
+      this.active &&
+      this.fresh &&
+      this.context?.network &&
+      this.context.binding &&
+      v?.status === "RUNNING" &&
+      v.self.desiredControl === "HUMAN" &&
+      v.players[v.viewerSeat].effectiveControl === "HUMAN" &&
+      !this.lock &&
+      v.self.decision?.owner !== "AI" &&
+      v.self.decision?.disabledReason !== "CONTROL_PENDING"
+    );
+  }
   setAutomatic(mode: "discard" | "noCall", value: boolean) {
-    if (
-      value &&
-      (!this.active ||
-        !this.fresh ||
-        !this.context?.network ||
-        !this.context.binding ||
-        this.frame.state.status !== "RUNNING" ||
-        this.frame.state.self.desiredControl !== "HUMAN" ||
-        this.frame.state.players[this.frame.state.viewerSeat]
-          .effectiveControl !== "HUMAN" ||
-        !!this.lock ||
-        this.frame.state.self.decision?.owner === "AI" ||
-        this.frame.state.self.decision?.disabledReason === "CONTROL_PENDING")
-    )
-      return;
+    if (value && !this.canEnableAutomatic) return;
     if (mode === "discard") this.autoDiscard = value;
     else this.noCall = value;
     this.notice = "";
@@ -414,7 +415,7 @@ export class TableActions {
   intervene() {
     this.manual = true;
     this.cancelWait();
-    this.notice = "这一手由你，下一手照旧自动";
+    this.notice = "";
     this.deps.changed();
   }
   select(tile: number, fast = false) {

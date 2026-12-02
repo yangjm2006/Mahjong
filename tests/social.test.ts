@@ -20,6 +20,7 @@ import {
 } from "../backend/src/social/schema.ts";
 import { AUTH_SCHEMA } from "../backend/src/auth/schema.ts";
 import { Store } from "../backend/src/store.ts";
+import { expireOffline, openRematch } from "../backend/src/lobby.ts";
 import { SocialService } from "../backend/src/social/service.ts";
 const code = (value: string) => (e: any) => e.code === value;
 const DAY = 86400000;
@@ -450,6 +451,50 @@ test("V4 T21/T23: another room cannot be left implicitly; host transfer and rema
     f.social.invitationAction(f.ctx(1), invite.invitationId, "JOINED", 1),
     code("REQUEST_STATE_CONFLICT"),
   );
+});
+
+test("an invitation to a rematch starts the offline seat's grace period at acceptance", async (t) => {
+  const f = await fixture();
+  t.after(() => f.close());
+  await f.friend(0, 1);
+  const room = await f.room([0]);
+  room.status = "FINISHED";
+  room.matchId = randomUUID();
+  room.slots[0]!.connected = true;
+  openRematch(room, f.now());
+  await f.store.commit([{ kind: "room", id: room.roomId, data: room }]);
+  const invite = await f.social.invite(f.ctx(0), {
+    roomId: room.roomId,
+    recipientUid: f.uids[1],
+    lobbyGeneration: room.lobbyGeneration,
+    expectedRoomVersion: room.roomVersion,
+  });
+  f.advance(5000);
+  await f.social.invitationAction(f.ctx(1), invite.invitationId, "JOINED", 1);
+  const joined = f.rooms.get(room.roomId)!;
+  assert.equal(joined.offlineSince[f.users[1].id], f.now());
+  assert.equal(expireOffline(joined, f.now() + 29999), false);
+  assert.equal(expireOffline(joined, f.now() + 30000), true);
+  assert.equal(joined.slots[1], null);
+});
+
+test("room presence changes notify departing members and skip readiness updates", async (t) => {
+  const f = await fixture();
+  t.after(() => f.close());
+  const notified: string[][] = [];
+  t.mock.method(f.social, "notifyRelated", async (ids: Iterable<string>) => {
+    notified.push([...ids]);
+  });
+  const room = await f.room([0, 1]);
+  const updated = structuredClone(room);
+  updated.slots[0]!.ready = true;
+  f.social.roomPresenceChanged(room, updated);
+  assert.deepEqual(notified, []);
+  updated.slots[1] = null;
+  f.social.roomPresenceChanged(room, updated);
+  assert.deepEqual(notified, [[f.users[1].id]]);
+  f.social.roomPresenceChanged(updated, { ...updated, status: "PLAYING" });
+  assert.deepEqual(notified[1], [f.users[0].id]);
 });
 test("V4 T07/T08/T09/T10: coarse session data, current-session protection, cross-account rejection, password failure and scoped revocation", async (t) => {
   const f = await fixture();

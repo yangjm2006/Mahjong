@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   createGame,
+  deal,
   quad,
   project,
   assertInvariants,
@@ -15,15 +16,18 @@ import {
   ending,
   paymentLedger,
   indicators,
+  timeout,
   type GameState,
 } from "../backend/src/engine.ts";
 import {
   score,
+  kuikaeKinds,
   waits,
   strictRiichiKan,
   type ScoreContext,
 } from "../backend/src/rules.ts";
 import { kind, type Seat, type Win, type Meld } from "../shared/types.ts";
+import { replayEvent } from "../backend/src/history.ts";
 export function tiles(text: string): number[] {
   const used = new Map<number, number>(),
     out: number[] = [];
@@ -202,6 +206,17 @@ test("R09: big three dragons + all honors stacks two natural yakuman", () => {
   assert(w);
   assert.equal(w.yakumanMultiplier, 2);
   assert.equal(w.basePoints, 16000);
+});
+test("Single-yakuman variants keep their catalogue IDs and score one yakuman", () => {
+  for (const [shape, id] of [
+    ["m19p19s19z1234567m1", "KOKUSHI"],
+    ["m111p222s333z55566", "SUUANKOU"],
+    ["m11123456789995", "CHUUREN"],
+  ]) {
+    const win = score(context(shape))!;
+    assert.deepEqual(win.yaku.map((y) => y.yakuId), [id]);
+    assert.equal(win.yakumanMultiplier, 1);
+  }
 });
 test("R10: red, omote and ura count separately; ura requires established riichi", () => {
   const c = context("m234p234s234m678p55", {
@@ -511,6 +526,21 @@ test("R46/P02: seat projection whitelists public data and only own hand", () => 
   for (const p of v.hand.seats) assert(!("concealedTiles" in p));
   assert.equal(v.hand.doraIndicators.length, 1);
 });
+test("The first discard after a call respects both ends of a chi, suit edges and red fives", () => {
+  for (const [called, consumed, forbidden] of [
+    ["m2", "m34", "m25"],
+    ["m5", "m34", "m52"],
+    ["m3", "m24", "m3"],
+    ["m3", "m12", "m3"],
+    ["p7", "p89", "p7"],
+  ]) {
+    assert.deepEqual(
+      kuikaeKinds("CHI", tiles(consumed), tiles(called)[0]),
+      tiles(forbidden).map(kind),
+    );
+  }
+  assert.deepEqual(kuikaeKinds("PON", [17, 18], 16), [kind(19)]);
+});
 test("P04: different red/normal pon consumption yields separate options", () => {
   const g = game();
   setHand(g, 1, "m555p123s123z1122");
@@ -676,6 +706,45 @@ test("R25: robbed fourth added kan preserves pon, indicators and rinshan count",
   assert.equal(indicators(g).length, 4);
   assert.equal(g.lastResult!.reason, "RON");
   assert(!g.events.some((e) => e.type === "KAN_COMMITTED"));
+});
+test("Adding the fourth tile keeps the earlier replay event a three-tile pon", () => {
+  const g = game();
+  const wall = Array.from({ length: 136 }, (_, i) => i);
+  for (const [index, tile] of [[1, 132], [5, 133], [52, 134], [56, 135]]) {
+    const old = wall.indexOf(tile);
+    [wall[old], wall[index]] = [wall[index], wall[old]];
+  }
+  deal(g, wall);
+  timeout(g, 0); // The dealer discards the third red dragon.
+  apply(g, 1, g.decisions[1]!.options.find((o) => o.type === "PON")!.optionId);
+  for (let step = 0; step < 20; step++) {
+    const kan = g.decisions[1]?.options.find((o) => o.type === "KAKAN");
+    if (kan) {
+      apply(g, 1, kan.optionId);
+      break;
+    }
+    const seat = g.decisions.findIndex((d) => d && !d.choice);
+    assert(seat >= 0);
+    timeout(g, seat as Seat);
+  }
+  while (g.phase === "KAN_RESPONSE") {
+    const seat = g.decisions.findIndex((d) => d && !d.choice);
+    assert(seat >= 0);
+    timeout(g, seat as Seat);
+  }
+  assertInvariants(g);
+  const original = g.events.find((e) => e.type === "CALL_RESOLVED")!;
+  const pon = original.data as { meld: Meld };
+  const kan = g.events.find((e) => e.type === "KAN_COMMITTED")!.data as { meld: Meld };
+  assert.equal(pon.meld.meldId, kan.meld.meldId);
+  assert.equal(pon.meld.type, "PON");
+  assert.deepEqual(pon.meld.tiles, [132, 133, 134]);
+  assert.equal(kan.meld.type, "KAKAN");
+  assert.deepEqual(kan.meld.tiles, [132, 133, 134, 135]);
+  const legacy = { ...original, data: { ...pon, meld: kan.meld } };
+  assert.deepEqual(replayEvent(legacy), original);
+  assert.deepEqual(replayEvent(original), original);
+  assert.equal(legacy.data.meld.type, "KAKAN");
 });
 test("R26: rinshan tsumo remains available after a multi-player fourth kan", () => {
   const g = game();

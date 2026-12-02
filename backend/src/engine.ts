@@ -24,7 +24,15 @@ import {
   PROTOCOL,
   BOT_POLICY_VERSION,
 } from "../../shared/types.ts";
-import { closed, waits, score, terminal, strictRiichiKan } from "./rules.ts";
+import {
+  closed,
+  kuikaeKinds,
+  score,
+  shanten,
+  strictRiichiKan,
+  terminal,
+  waits,
+} from "./rules.ts";
 export const uid = () => randomUUID();
 export const quad = <T>(f: (s: Seat) => T): Quad<T> => SEATS.map(f) as Quad<T>;
 export interface PlayerState extends Member {
@@ -273,8 +281,6 @@ export function winFor(
   chankan = false,
 ): Win | null {
   const p = g.players[s];
-  if (source !== null && Object.values(furiten(g, s)).some(Boolean))
-    return null;
   const w = score({
     seat: s,
     dealer: g.dealer,
@@ -301,10 +307,11 @@ export function winFor(
     indicators: indicators(g),
     ura: indicators(g, true),
   });
-  if (w)
-    w.pao = Object.entries(p.pao)
-      .filter(([y]) => w.yaku.some((x) => x.yakuId === y))
-      .map(([yakumanId, responsibleSeat]) => ({ yakumanId, responsibleSeat }));
+  if (!w || (source !== null && Object.values(furiten(g, s)).some(Boolean)))
+    return null;
+  w.pao = Object.entries(p.pao)
+    .filter(([y]) => w.yaku.some((x) => x.yakuId === y))
+    .map(([yakumanId, responsibleSeat]) => ({ yakumanId, responsibleSeat }));
   return w;
 }
 export function canKan(g: GameState) {
@@ -381,7 +388,8 @@ export function selfOptions(
     p.riichi === "NONE" &&
     closed(p.melds) &&
     p.points >= 1000 &&
-    g.wall.length >= 4
+    g.wall.length >= 4 &&
+    shanten(tiles, p.melds, s) <= 0
   )
     for (const tile of discards) {
       const rest = tiles.filter((t) => t !== tile);
@@ -432,19 +440,6 @@ function choosePairs(tiles: number[]): number[][] {
     for (let j = i + 1; j < tiles.length; j++) out.push([tiles[i], tiles[j]]);
   return out;
 }
-function kuikae(type: string, consumed: number[], tile: number): number[] {
-  const k = kind(tile),
-    ban = [k];
-  if (type === "CHI") {
-    const ns = consumed.map(kind).sort((a, b) => a - b);
-    if (ns[1] - ns[0] === 1) {
-      const base = Math.floor(k / 9) * 9;
-      for (const x of [ns[0] - 1, ns[1] + 1])
-        if (x >= base && x < base + 9) ban.push(x);
-    }
-  }
-  return [...new Set(ban)];
-}
 export function responseOptions(
   g: GameState,
   s: Seat,
@@ -467,7 +462,7 @@ export function responseOptions(
   const k = kind(tile),
     same = p.tiles.filter((t) => kind(t) === k);
   for (const consumedTiles of choosePairs(same)) {
-    const ban = kuikae("PON", consumedTiles, tile);
+    const ban = kuikaeKinds("PON", consumedTiles, tile);
     if (
       p.tiles.some((t) => !consumedTiles.includes(t) && !ban.includes(kind(t)))
     )
@@ -487,7 +482,7 @@ export function responseOptions(
       for (const a of p.tiles.filter((t) => kind(t) === ks[0]))
         for (const b of p.tiles.filter((t) => kind(t) === ks[1])) {
           const consumedTiles = [a, b],
-            ban = kuikae("CHI", consumedTiles, tile);
+            ban = kuikaeKinds("CHI", consumedTiles, tile);
           if (
             p.tiles.some(
               (t) => !consumedTiles.includes(t) && !ban.includes(kind(t)),
@@ -742,10 +737,10 @@ export function resolve(g: GameState, now = Date.now()) {
     discard.claimedByMeldId = m.meldId;
     notePao(g, seat, m);
     interrupt(g);
-    log(g, "CALL_RESOLVED", { seat, meld: m });
+    log(g, "CALL_RESOLVED", { seat, meld: structuredClone(m) });
     if (o.type === "DAIMINKAN") commitKan(g, seat, now);
     else {
-      p.restricted = kuikae(o.type, o.consumedTiles!, tile);
+      p.restricted = kuikaeKinds(o.type, o.consumedTiles!, tile);
       selfWindow(g, seat, true, now);
     }
     return;

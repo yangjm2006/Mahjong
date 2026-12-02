@@ -1,11 +1,33 @@
-import type { GameState } from "./engine.ts";
+import type { GameEvent, GameState } from "./engine.ts";
 import {
   PROTOCOL,
   type HistorySummary,
   type HistoryMember,
   type MatchFormat,
   type MatchMode,
+  type Meld,
 } from "../../shared/types.ts";
+
+/** Older games shared their live pon object with the original call event. */
+export function replayEvent(event: GameEvent): GameEvent {
+  if (event.type !== "CALL_RESOLVED") return event;
+  const data = event.data as { meld?: Meld } | null;
+  const meld = data?.meld;
+  if (
+    meld?.type !== "KAKAN" ||
+    typeof meld.addedTile !== "number" ||
+    meld.addedTile === meld.calledTile ||
+    !Array.isArray(meld.tiles) ||
+    meld.tiles.length !== 4
+  ) return event;
+  const tiles = meld.tiles.filter((tile) => tile !== meld.addedTile);
+  if (tiles.length !== 3) return event;
+  return {
+    ...event,
+    data: { ...data, meld: { ...meld, type: "PON", tiles, addedTile: null } },
+  };
+}
+
 export function summarize(g: GameState): HistorySummary | null {
   if (!["FINISHED", "ABORTED"].includes(g.status)) return null;
   if (

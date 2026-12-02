@@ -5,6 +5,15 @@ import {
   assertInvariants,
   type GameState,
 } from "./engine.ts";
+export function hasFourPlayers(g: GameState) {
+  return (
+    Array.isArray(g.players) &&
+    g.players.length === 4 &&
+    g.players.every(
+      (p) => p?.participantKind === "HUMAN" || p?.participantKind === "BOT",
+    )
+  );
+}
 // Quarantine keeps the original document. This safe terminal state has no playable hand or result.
 export function recoverable(g: GameState) {
   if (
@@ -12,7 +21,7 @@ export function recoverable(g: GameState) {
     !["EAST_ONLY", "HANCHAN"].includes(g.format)
   )
     throw Error("UNSUPPORTED_STATE");
-  if (!Array.isArray(g.events) || g.players.length !== 4)
+  if (!Array.isArray(g.events) || !hasFourPlayers(g))
     throw Error("INVALID_STATE");
   assertInvariants(g);
 }

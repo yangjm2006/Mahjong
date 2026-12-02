@@ -61,6 +61,16 @@ test("AI pauses 2-6s after any window opens, stable per window and seat", () => 
   );
   assert.equal(botReadyAt(window("SELF_ACTION"), 20000, 1, true), 5000);
 });
+test("AI that declines a call answers at once; calls and own turns still pause", () => {
+  for (const kind of ["CALL_RESPONSE", "KAN_RESPONSE"] as const)
+    assert.equal(botReadyAt(window(kind), 20000, 1, false, "PASS"), 12000);
+  for (const choice of ["PON", "CHI", "RON"] as const) {
+    const pause = botReadyAt(window("CALL_RESPONSE"), 20000, 1, false, choice) - 12000;
+    assert(pause >= 2000 && pause <= 6000, `${choice} pause ${pause}`);
+  }
+  const own = botReadyAt(window("SELF_ACTION"), 20000, 1, false, "DISCARD") - 5000;
+  assert(own >= 2000 && own <= 6000);
+});
 test("AI pacing uses monotonic window time rather than clock or network changes", () => {
   const w = window("SELF_ACTION"),
     at = botReadyAt(w, 20000, 1);

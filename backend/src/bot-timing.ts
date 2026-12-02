@@ -1,4 +1,4 @@
-import type { PublicWindow, Seat } from "../../shared/types.ts";
+import type { ActionType, PublicWindow, Seat } from "../../shared/types.ts";
 /** AI "thinking" pause after a window opens, drawn from [MIN, MAX] ms. */
 export const BOT_DELAY_MIN_MS = 2000;
 export const BOT_DELAY_MAX_MS = 6000;
@@ -17,14 +17,23 @@ export function botDelayMs(window: PublicWindow, seat: Seat): number {
       (BOT_DELAY_MAX_MS - BOT_DELAY_MIN_MS) * jitter(window.windowId, seat),
   );
 }
+/** Declining a call is not worth thinking over: the table should not wait on a PASS. */
+export function botSkipsPause(
+  window: PublicWindow,
+  choice: ActionType | undefined,
+): boolean {
+  return window.kind !== "SELF_ACTION" && choice === "PASS";
+}
 /** Use the same monotonic window clock as expiry; wall clock changes must not speed up play. */
 export function botReadyAt(
   window: PublicWindow,
   deadlineMono: number,
   seat: Seat,
   fastTest = false,
+  choice?: ActionType,
 ): number {
   const duration = window.kind === "SELF_ACTION" ? 15000 : 8000;
-  const pause = fastTest ? 0 : botDelayMs(window, seat);
+  const pause =
+    fastTest || botSkipsPause(window, choice) ? 0 : botDelayMs(window, seat);
   return deadlineMono - duration + pause;
 }

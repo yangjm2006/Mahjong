@@ -96,6 +96,20 @@ export function waits(
 }
 export const terminal = (k: number) => k >= 27 || k % 9 === 0 || k % 9 === 8;
 export const closed = (melds: Meld[]) => melds.every((m) => m.type === "ANKAN");
+/** Tile kinds that cannot be discarded immediately after a chi or pon. */
+export function kuikaeKinds(
+  type: string,
+  consumed: number[],
+  tile: number,
+): number[] {
+  const called = kind(tile);
+  if (type === "CHI") {
+    const [low, high] = consumed.map(kind).sort((a, b) => a - b);
+    if (low === called + 1 && called % 9 <= 5) return [called, high + 1];
+    if (high === called - 1 && called % 9 >= 3) return [called, low - 1];
+  }
+  return [called];
+}
 export interface ScoreContext {
   seat: Seat;
   dealer: Seat;
@@ -144,7 +158,9 @@ const names: Record<string, string> = {
   混一色: "HONITSU",
   清一色: "CHINITSU",
   国士無双: "KOKUSHI",
+  国士無双十三面: "KOKUSHI",
   四暗刻: "SUUANKOU",
+  四暗刻単騎: "SUUANKOU",
   大三元: "DAISANGEN",
   小四喜: "SHOUSUUSHII",
   大四喜: "DAISUUSHII",
@@ -152,11 +168,16 @@ const names: Record<string, string> = {
   清老頭: "CHINROUTOU",
   緑一色: "RYUUIISOU",
   九蓮宝燈: "CHUUREN",
+  純正九蓮宝燈: "CHUUREN",
   四槓子: "SUUKANTSU",
   天和: "TENHOU",
   地和: "CHIIHOU",
 };
-export const SUPPORTED_YAKU_IDS = [...Object.values(names), 'YAKUHAI_ROUND_WIND', 'YAKUHAI_SEAT_WIND'];
+export const SUPPORTED_YAKU_IDS = [
+  ...new Set(Object.values(names)),
+  "YAKUHAI_ROUND_WIND",
+  "YAKUHAI_SEAT_WIND",
+];
 export function score(c: ScoreContext): Win | null {
   const s = hand(c.tiles, c.melds, c.seat, c.source === null ? c.drawn : null);
   const p = M.Util.hule_param({

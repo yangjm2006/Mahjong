@@ -1,10 +1,24 @@
-import type { Room } from "../../shared/types.ts";
+import type { Member, Room } from "../../shared/types.ts";
 export function checkGeneration(r: Room, generation: unknown) {
   if (!Number.isSafeInteger(generation) || generation !== r.lobbyGeneration)
     throw Error("LOBBY_GENERATION_CONFLICT");
 }
 export function clearPreparation(r: Room) {
   for (const m of r.slots) if (m?.participantKind === "HUMAN") m.ready = false;
+}
+export function seatMember(
+  r: Room,
+  slot: number,
+  member: Member,
+  now = Date.now(),
+) {
+  r.slots[slot] = member;
+  r.memberJoinOrder.push(member.memberId);
+  if (r.isRematchLobby && !member.connected && member.userId)
+    r.offlineSince[member.userId] = now;
+  clearPreparation(r);
+  r.roomVersion++;
+  r.roomViewSeq++;
 }
 export function removeMember(r: Room, userId: string) {
   const slot = r.slots.findIndex((m) => m?.userId === userId);

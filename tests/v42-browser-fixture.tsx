@@ -126,6 +126,7 @@ function App() {
           }}
           setError={(error) => errors.push(error)}
           onNew={() => {}}
+          onHome={() => {}}
           onReplay={() => {}}
         />
       )}
@@ -137,6 +138,14 @@ function App() {
   events,
   errors,
   frame: () => frame,
+  result: (state: Frame["state"]) =>
+    install({
+      ...frame,
+      matchId: state.matchId,
+      state,
+      serverTime: Date.now(),
+      viewSeq: frame.viewSeq + 1,
+    }),
   lose: () => {
     loseReceipt = true;
   },
