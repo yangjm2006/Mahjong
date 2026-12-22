@@ -1,4 +1,3 @@
-import React from "react";
 import { ratingTier, tierName, type RatingChange } from "../../shared/rating";
 
 export const signedRating = (n: number) =>

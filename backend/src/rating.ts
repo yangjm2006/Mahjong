@@ -1,7 +1,7 @@
 // 等级分结算。规则在 shared/rating.ts，说明见 docs/等级分规则.md。
 import type { Sql } from "./sql.ts";
 import type { GameState } from "./engine.ts";
-import type { Quad } from "../../shared/types.ts";
+import type { Member, Quad } from "../../shared/types.ts";
 import {
   BOT_RATINGS,
   INITIAL_RATING,
@@ -25,10 +25,7 @@ export interface RatingSettlement {
 }
 
 /** Rating a seat counts with: a human's current rating, or a bot's fixed one. */
-export function seatRating(
-  p: GameState["players"][number],
-  ratingOf: (userId: string) => number,
-) {
+export function seatRating(p: Member, ratingOf: (userId: string) => number) {
   if (p.participantKind === "BOT") return BOT_RATINGS[p.botLevel ?? "STANDARD"];
   return p.userId ? ratingOf(p.userId) : INITIAL_RATING;
 }
@@ -59,6 +56,12 @@ export function attachRating(
       }>,
       g.format ?? "EAST_ONLY",
     );
+    // The finished event is part of the same settlement, before first commit.
+    // Replace the snapshot without mutating an entry shared with another draft.
+    const last = g.events.at(-1);
+    if (last?.type === "MATCH_FINISHED") {
+      g.events[g.events.length - 1] = { ...last, data: structuredClone(r) };
+    }
   }
   const changes = r.ratingChanges as Quad<RatingChange>;
   return {

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { fixture, password } from "../tests/social-fixture.ts";
 import { avatarPNG } from "../tests/avatar-fixture.ts";
+import { APP_VERSION } from "../shared/types.ts";
 const f = await fixture(process.env.V4_TEST_DATABASE_URL);
 const checks: string[] = [];
 try {
@@ -228,7 +229,7 @@ try {
   });
   console.log(
     JSON.stringify({
-      version: "0.4.1",
+      version: APP_VERSION,
       database: f.store.pool ? "PostgreSQL" : "SQLite",
       isolated: true,
       checks,

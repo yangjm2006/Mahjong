@@ -3,7 +3,12 @@ export type { RatingChange } from "./rating.ts";
 export type MatchFormat = "EAST_ONLY" | "HANCHAN";
 export type BotLevel = "BASIC" | "STANDARD" | "ADVANCED" | "MASTER";
 /** Weakest to strongest. The identifiers are stored in saved matches, so BASIC／STANDARD keep their names. */
-export const BOT_LEVELS: BotLevel[] = ["BASIC", "STANDARD", "ADVANCED", "MASTER"];
+export const BOT_LEVELS: BotLevel[] = [
+  "BASIC",
+  "STANDARD",
+  "ADVANCED",
+  "MASTER",
+];
 export const BOT_LEVEL_LABELS: Record<BotLevel, string> = {
   BASIC: "一尾",
   STANDARD: "三尾",
@@ -20,6 +25,11 @@ export const APP_VERSION = "0.5.2" as const;
 export type Seat = 0 | 1 | 2 | 3;
 export type Quad<T> = [T, T, T, T];
 export const SEATS: Seat[] = [0, 1, 2, 3];
+export const STARTING_POINTS = 25000;
+export const pointChanges = (after: Quad<number>, before?: Quad<number>) =>
+  after.map(
+    (points, s) => points - (before?.[s] ?? STARTING_POINTS),
+  ) as Quad<number>;
 export const WINDS = ["EAST", "SOUTH", "WEST", "NORTH"] as const;
 export const RULESET = "riichi-4p-v1.0" as const;
 export const PROTOCOL = "2.0" as const;
@@ -42,6 +52,8 @@ export interface Option {
   tiles?: number[];
   consumedTiles?: number[];
   meldId?: string;
+  /** Structural waits after this discard, by kind. Only in the acting seat's options. */
+  waitKinds?: number[];
 }
 export interface Meld {
   meldId: string;
@@ -113,6 +125,12 @@ export interface MatchQueueStatus {
 export interface MatchFound {
   roomId: string;
   matchId: string;
+}
+/** The exact waiting seat the player agreed to give up if the new seat succeeds. */
+export interface SeatTransfer {
+  roomId: string;
+  lobbyGeneration: number;
+  memberId: string;
 }
 export interface Room {
   roomId: string;
@@ -262,7 +280,10 @@ export interface Result {
   pointsBefore: Quad<number>;
   kyotakuBefore: number;
   transfers: Transfer[];
+  /** Change from the beginning of the settlement transaction only. */
   delta: Quad<number>;
+  /** Change since the deal, including riichi deposits already paid during play. */
+  handDelta?: Quad<number>;
   pointsAfter: Quad<number>;
   kyotakuAfter: number;
   nextHand: NextHand | null;

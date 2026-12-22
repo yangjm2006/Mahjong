@@ -21,7 +21,6 @@ import {
 import { AUTH_SCHEMA } from "../backend/src/auth/schema.ts";
 import { Store } from "../backend/src/store.ts";
 import { expireOffline, openRematch } from "../backend/src/lobby.ts";
-import { SocialService } from "../backend/src/social/service.ts";
 const code = (value: string) => (e: any) => e.code === value;
 const DAY = 86400000;
 test("V4 T02/T03/T11: UIDs are six-plus digits, Unicode names and closed avatar catalog", () => {
@@ -50,7 +49,14 @@ test("V4 T02/T03/T11: UIDs are six-plus digits, Unicode names and closed avatar 
     assert(!uidSchema.safeParse(v).success, String(v));
 });
 test("V4.4: friend links carry a UID; old friend-code links are recognised, not errors", () => {
-  assert.equal(friendLink("https://m.example", 100002), "https://m.example/?friend=100002");
+  assert.equal(
+    friendLink("https://m.example", 100002),
+    "https://m.example/?friend=100002",
+  );
+  assert.equal(
+    friendLink("https://m.example/preview/", 100002),
+    "https://m.example/preview/?friend=100002",
+  );
   assert.deepEqual(readFriendInput("https://m.example/?friend=100002"), {
     uid: 100002,
   });
@@ -127,9 +133,17 @@ test("V4 T01/T04/T05/T06: profile CAS, rename budget, avatar-only update, occupa
     code("ACCOUNT_REQUIRED"),
   );
 });
-async function addAccount(f: Awaited<ReturnType<typeof fixture>>, id: string, at = f.now()) {
+async function addAccount(
+  f: Awaited<ReturnType<typeof fixture>>,
+  id: string,
+  at = f.now(),
+) {
   await f.store.transaction(async (tx) => {
-    await tx.query("INSERT INTO auth_users VALUES(?,?,'ACCOUNT',?)", [id, id, at]);
+    await tx.query("INSERT INTO auth_users VALUES(?,?,'ACCOUNT',?)", [
+      id,
+      id,
+      at,
+    ]);
     await tx.query(
       "INSERT INTO auth_accounts SELECT ?,?,?,email_verified_at,password_hash,auth_version,updated_at FROM auth_accounts LIMIT 1",
       [id, id + "@example.com", id + "@example.com"],
@@ -194,16 +208,9 @@ test("V4.4: UIDs start at 100000, new accounts take the next number, never colli
   );
 });
 test("V4.4: migration retires friend codes and numbers accounts by registration time", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "mj-uid-")),
-    saved = process.env.SQLITE_PATH,
-    url = process.env.DATABASE_URL;
-  process.env.SQLITE_PATH = join(dir, "legacy.sqlite");
-  delete process.env.DATABASE_URL;
+  const dir = mkdtempSync(join(tmpdir(), "mj-uid-"));
   const store = new Store();
-  await store.open();
-  if (saved === undefined) delete process.env.SQLITE_PATH;
-  else process.env.SQLITE_PATH = saved;
-  if (url !== undefined) process.env.DATABASE_URL = url;
+  await store.open({ sqlitePath: join(dir, "legacy.sqlite") });
   t.after(async () => {
     await store.close();
     rmSync(dir, { recursive: true, force: true });
@@ -223,16 +230,26 @@ test("V4.4: migration retires friend codes and numbers accounts by registration 
     );
     await tx.query("INSERT INTO auth_users VALUES('guest','游客','GUEST',1)");
     for (const [id, at] of accounts) {
-      await tx.query("INSERT INTO auth_users VALUES(?,?,'ACCOUNT',?)", [id, id, at]);
-      await tx.query(
-        "INSERT INTO auth_accounts VALUES(?,?,?,?,'x',1,?)",
-        [id, id, id, at, at],
-      );
+      await tx.query("INSERT INTO auth_users VALUES(?,?,'ACCOUNT',?)", [
+        id,
+        id,
+        at,
+      ]);
+      await tx.query("INSERT INTO auth_accounts VALUES(?,?,?,?,'x',1,?)", [
+        id,
+        id,
+        id,
+        at,
+        at,
+      ]);
       if (id !== "no-profile")
-        await tx.query(
-          "INSERT INTO social_profiles VALUES(?,?,?,?,?)",
-          [id, id === "alpha" ? "plum" : "moon", 3, at, (id + "CODE2345678").slice(0, 12).toUpperCase()],
-        );
+        await tx.query("INSERT INTO social_profiles VALUES(?,?,?,?,?)", [
+          id,
+          id === "alpha" ? "plum" : "moon",
+          3,
+          at,
+          (id + "CODE2345678").slice(0, 12).toUpperCase(),
+        ]);
     }
   });
   const read = () =>
@@ -254,7 +271,10 @@ test("V4.4: migration retires friend codes and numbers accounts by registration 
     ],
   );
   assert.equal(after.find((r) => r.user_id === "alpha")!.avatar_id, "plum");
-  assert.equal(Number(after.find((r) => r.user_id === "zeta")!.profile_version), 3);
+  assert.equal(
+    Number(after.find((r) => r.user_id === "zeta")!.profile_version),
+    3,
+  );
   const columns = await store.transaction((tx) =>
     tx.rows("PRAGMA table_info(social_profiles)"),
   );
@@ -324,19 +344,13 @@ test("V4 T13/T15: exact expiration, refusal cooldown, account limits and durable
   assert.equal((await f.social.snapshot(f.ctx(1))).receivedRequests.length, 0);
   f.social.limits.lookupMinute = 2;
   for (let i = 0; i < 2; i++)
-    await assert.rejects(
-      f.social.lookup(f.ctx(0), 999999),
-      code("NOT_FOUND"),
-    );
+    await assert.rejects(f.social.lookup(f.ctx(0), 999999), code("NOT_FOUND"));
   await assert.rejects(
     f.social.lookup(f.ctx(0), f.uids[1]),
     code("SOCIAL_RATE_LIMITED"),
   );
   f.advance(60000);
-  assert.equal(
-    (await f.social.lookup(f.ctx(0), f.uids[1])).uid,
-    f.uids[1],
-  );
+  assert.equal((await f.social.lookup(f.ctx(0), f.uids[1])).uid, f.uids[1]);
 });
 test("V4 T16/T17: blocks atomically remove reciprocal friendship and invitations, remain in room and unlock never restores", async (t) => {
   const f = await fixture();
@@ -360,10 +374,7 @@ test("V4 T16/T17: blocks atomically remove reciprocal friendship and invitations
     (await f.store.get<any>("room", r.roomId)).slots.filter(Boolean).length,
     2,
   );
-  await assert.rejects(
-    f.social.lookup(f.ctx(0), f.uids[1]),
-    code("NOT_FOUND"),
-  );
+  await assert.rejects(f.social.lookup(f.ctx(0), f.uids[1]), code("NOT_FOUND"));
   await assert.rejects(
     f.social.sendRequest(f.ctx(0), f.uids[1]),
     code("NOT_FOUND"),
@@ -538,6 +549,54 @@ test("V4 T07/T08/T09/T10: coarse session data, current-session protection, cross
   assert.equal(f.auth.resolveHash(remote.tokenHash), null);
   assert(f.auth.resolveHash(f.users[0].tokenHash));
   assert(f.invalidated.includes(remote.tokenHash));
+});
+test("a social snapshot fetches profiles once, avoids archived room scans and respects both directions of blocking", async (t) => {
+  const f = await fixture();
+  t.after(() => f.close());
+  await f.friend(0, 1);
+  await f.friend(2, 0);
+  await f.social.sendRequest(f.ctx(3), f.uids[0]);
+  await f.room([1]);
+  t.mock.method(f.social, "notifyRelated", async () => {});
+  f.social.connect("online", f.auth.resolveHash(f.users[1].tokenHash)!);
+  const transaction = f.store.transaction.bind(f.store);
+  const queries: string[] = [];
+  f.store.transaction = (fn) =>
+    transaction(async (tx) => {
+      const query = tx.query.bind(tx);
+      tx.query = (sql, values) => {
+        queries.push(sql);
+        return query(sql, values);
+      };
+      return fn(tx);
+    });
+  const view = await f.social.snapshot(f.ctx(0));
+  assert.deepEqual(
+    view.friends.map((m) => [m.uid, m.status]),
+    [
+      [f.uids[1], "WAITING"],
+      [f.uids[2], "OFFLINE"],
+    ],
+  );
+  assert.equal(view.receivedRequests[0].sender.uid, f.uids[3]);
+  assert.equal(queries.filter((q) => q.includes("social_profiles")).length, 1);
+  assert(!queries.some((q) => q.includes("documents")));
+  // Even stale friendship/request rows cannot surface a blocked account.
+  await transaction(async (tx) => {
+    for (const [from, to] of [
+      [0, 1],
+      [2, 0],
+      [3, 0],
+    ])
+      await tx.query(
+        "INSERT INTO blocks(blocker_id,blocked_id,created_at) VALUES(?,?,?)",
+        [f.users[from].id, f.users[to].id, f.now()],
+      );
+  });
+  const blocked = await f.social.snapshot(f.ctx(0));
+  assert.deepEqual(blocked.friends, []);
+  assert.deepEqual(blocked.receivedRequests, []);
+  assert.equal(blocked.counts.total, 0);
 });
 test("V4 T18/T24: multiple passive connections, grace, revocation and friends-only presence", async (t) => {
   const f = await fixture();
@@ -811,7 +870,17 @@ test("Suggestions list recent account tablemates who are not friends yet", async
     for (const [seat, userId] of users.entries())
       await tx.query(
         "INSERT INTO history_members(user_id,match_id,seat,finished_at,format,mode,status,rank,net_points) VALUES(?,?,?,?,?,?,?,?,?)",
-        [userId, "m1", seat, at, "EAST_ONLY", "FRIENDS", "FINISHED", seat + 1, 0],
+        [
+          userId,
+          "m1",
+          seat,
+          at,
+          "EAST_ONLY",
+          "FRIENDS",
+          "FINISHED",
+          seat + 1,
+          0,
+        ],
       );
   });
   await f.friend(0, 2);
@@ -874,4 +943,41 @@ test("V4.4: adding by UID keeps the not-found, self, already-friends and blocked
     (await f.social.lookup(f.ctx(0), f.uids[2])).relationship,
     "NONE",
   );
+});
+
+test("好友邀请换桌需要原座位的明确确认，转让房主和加入新桌在同一事务内", async (t) => {
+  const f = await fixture();
+  t.after(() => f.close());
+  await f.friend(0, 1);
+  const target = await f.room([0]);
+  const old = await f.room([1, 2]);
+  const transfer = {
+    roomId: old.roomId,
+    memberId: old.slots[0]!.memberId,
+    lobbyGeneration: old.lobbyGeneration,
+  };
+  const invite = await f.social.invite(f.ctx(0), {
+    roomId: target.roomId,
+    recipientUid: f.uids[1],
+    lobbyGeneration: 1,
+    expectedRoomVersion: 1,
+  });
+  await assert.rejects(
+    f.social.invitationAction(f.ctx(1), invite.invitationId, "JOINED", 1, {
+      ...transfer,
+      lobbyGeneration: 2,
+    }),
+    code("LOBBY_GENERATION_CONFLICT"),
+  );
+  assert.deepEqual(f.rooms.get(old.roomId), old);
+  const ctx = f.ctx(1);
+  const accept = () =>
+    f.social.invitationAction(ctx, invite.invitationId, "JOINED", 1, transfer);
+  const result = await accept();
+  assert.equal(result.roomId, target.roomId);
+  assert.deepEqual(await accept(), result);
+  assert.equal(f.rooms.get(old.roomId)!.hostUserId, f.users[2].id);
+  assert.equal(f.rooms.get(old.roomId)!.slots[0], null);
+  assert.equal(f.rooms.get(target.roomId)!.slots[1]?.userId, f.users[1].id);
+  assert.equal(f.rooms.get(target.roomId)!.roomVersion, 2);
 });

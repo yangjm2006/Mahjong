@@ -12,12 +12,12 @@ import {
   botLevelLabel,
   type MatchView,
   type Frame,
-  type Result,
 } from "../../shared/types";
-import { Avatar } from "./Avatar";
-import { RatingDeltaCell, RatingSummary } from "./rating-view";
+import { Standings } from "./Standings";
+import { windName as wind } from "./PlayerPlate";
+import { RatingSummary } from "./rating-view";
 import { Tile } from "./Tile";
-import { Melds } from "./Melds";
+import { HandResult } from "./HandResult";
 import { TableView, useTableMode } from "./TableView";
 import { useFullscreen } from "./use-fullscreen";
 import { SoundToggles } from "./sound-toggles";
@@ -29,9 +29,8 @@ import { playEvents, playSound } from "./sounds";
 import { duckMusic, setMusicMood, startMusic, stopMusic } from "./music";
 import { musicMood } from "./music-mood";
 import { DISCARD_LANDS_AFTER, RESULT_HOLD } from "./table3d/timing";
-import { CallChoices, ResponseSource } from "./turn-feedback";
-import { responseTarget } from "../../shared/game-feedback";
-import { yakuName } from "../../shared/yaku-catalog";
+import { CallChoices, ResponseSource, WaitPreview } from "./turn-feedback";
+import { discardPreview, responseTarget } from "../../shared/game-feedback";
 import { actionNames, formatName, resultNames } from "./match-labels";
 import { useTableActions } from "./use-table-actions";
 import type { TableContext } from "./table-actions";
@@ -43,8 +42,6 @@ const endNames: Record<string, string> = {
   EXTENSION_TARGET_REACHED: "延长战有人达到 30,000 点",
   EXTENSION_HARD_LIMIT: "延长战走完",
 };
-const wind = (w: string) =>
-  ({ EAST: "东", SOUTH: "南", WEST: "西", NORTH: "北" })[w] ?? w;
 export function Game({
   view: v,
   frame,
@@ -55,6 +52,8 @@ export function Game({
   authorized,
   emit,
   setError,
+  resultError,
+  resultBusy,
   onHome,
   onNew,
   onRematch,
@@ -73,6 +72,8 @@ export function Game({
   binding: string;
   emit: (e: string, p: any, id?: string) => Promise<any>;
   setError: (s: string) => void;
+  resultError?: string;
+  resultBusy?: boolean;
   onNew: () => void;
   onHome: () => void;
   onRematch?: () => void;
@@ -96,6 +97,7 @@ export function Game({
     setError,
   });
   const a = controls.actions;
+  const [switchingControl, setSwitchingControl] = useState(false);
   const table = useTableMode(userId);
   const fullscreen = useFullscreen();
   // Each step of play, read from what changed since the last view: it drives
@@ -175,6 +177,7 @@ export function Game({
   }, [a, deadline, frame]);
   const time = d ? seconds : null;
   const selectedOption = a.selectedOption;
+  const preview = can ? discardPreview(v, selectedOption) : null;
   const hand = v.hand,
     self = v.viewerSeat,
     finished = hand.phase === "MATCH_RESULT";
@@ -212,7 +215,9 @@ export function Game({
   const target = responseTarget(v);
   const meldChoice = modal?.options[0]?.type;
   const showMeldChoices =
-    target && modal && meldChoice &&
+    target &&
+    modal &&
+    meldChoice &&
     ["CHI", "PON", "DAIMINKAN"].includes(meldChoice) &&
     modal.options.every((o) => o.type === meldChoice);
   const availableResponses = [
@@ -227,23 +232,27 @@ export function Game({
       ? "本场意外中止"
       : pending || d?.submittedRequestId
         ? "已出手，静候结果"
-        : d?.owner === "AI"
-          ? "假想妖替你想着…"
-          : d?.disabledReason === "CONTROL_PENDING"
-            ? "下一手起由你接手"
-            : can
-              ? hand.phase === "SELF_ACTION"
-                ? riichi
-                  ? "选一张牌，立直打出"
-                  : a.quick
-                    ? "轮到你，点一张牌即打出"
-                    : "轮到你，选一张牌打出"
-                : `你可以${availableResponses.join("、")}，或者过`
-              : hand.phase === "HAND_RESULT"
-                ? "这一局，落定"
-                : hand.phase === "SELF_ACTION" && hand.activeSeat !== null
-                  ? `${v.players[hand.activeSeat].displayName}${v.players[hand.activeSeat].effectiveControl === "AI" ? "（假想妖）" : ""}思考中…`
-                  : "等他家拿主意…";
+        : !network && v.status === "RUNNING"
+          ? "正在同步牌桌，操作已暂停"
+          : d?.owner === "AI"
+            ? "假想妖替你想着…"
+            : d?.disabledReason === "CONTROL_PENDING"
+              ? "下一手起由你接手"
+              : can
+                ? hand.phase === "SELF_ACTION"
+                  ? selected !== null && selectedOption
+                    ? `已选 ${tileName(selected)}`
+                    : riichi
+                      ? "选一张牌，立直打出"
+                      : a.quick
+                        ? "轮到你，点一张牌即打出"
+                        : "轮到你，选一张牌打出"
+                  : `你可以${availableResponses.join("、")}，或者过`
+                : hand.phase === "HAND_RESULT"
+                  ? "这一局，落定"
+                  : hand.phase === "SELF_ACTION" && hand.activeSeat !== null
+                    ? `${v.players[hand.activeSeat].displayName}${v.players[hand.activeSeat].effectiveControl === "AI" ? "（假想妖）" : ""}思考中…`
+                    : "等他家拿主意…";
   return (
     <main className="play-page">
       <div className="game-topline" inert={!!modal}>
@@ -252,7 +261,7 @@ export function Game({
             className={`status-dot ${network ? "on" : ""}`}
             aria-hidden="true"
           />
-          {network ? "已连接" : "风雪吹断了线，正在重连；计时照常"}
+          {network ? "已连接" : "重连中，计时继续"}
           <span className="topline-format">{formatName(v.format)}</span>
         </span>
         {table.supported && !table.portrait && (
@@ -282,7 +291,12 @@ export function Game({
         )}
         <button
           className="text-button"
+          disabled={
+            !network || !binding || switchingControl || v.status !== "RUNNING"
+          }
+          aria-busy={switchingControl}
           onClick={() => {
+            setSwitchingControl(true);
             a.suspend("托管切换中，自动操作已关闭");
             emit("game:control", {
               matchId: v.matchId,
@@ -290,15 +304,18 @@ export function Game({
               mode: v.self.desiredControl === "AI" ? "HUMAN" : "AI",
             })
               .catch((e) => setError(e.message))
-              .finally(() => a.resume());
+              .finally(() => {
+                setSwitchingControl(false);
+                if (!document.hidden && document.hasFocus()) a.resume();
+              });
           }}
         >
-          {v.self.desiredControl === "AI"
-            ? `收回托管（${botLevelLabel(AUTOPILOT_BOT_LEVEL)}假想妖代打中）`
-            : `交给假想妖托管（${botLevelLabel(AUTOPILOT_BOT_LEVEL)}）`}
+          {v.self.desiredControl === "AI" ? "收回托管" : "交给假想妖托管"}
+          <span className="control-level">
+            （{botLevelLabel(AUTOPILOT_BOT_LEVEL)}）
+          </span>
         </button>
       </div>
-      <div className="portrait-hint">把手机横过来，灯下的牌桌更宽敞</div>
       {v.status === "ABORTED" && (
         <div className="takeover">
           <p>灯被风吹灭了。这一场不计入战绩，再点一盏吧。</p>
@@ -311,7 +328,7 @@ export function Game({
         <p className="table-fallback-note" role="status">
           {table.failure === "slow"
             ? "这台设备上 3D 牌桌有些吃力，已换成平面牌桌；可在上方换回。"
-            : "这台设备显示不了 3D 牌桌，已换成平面牌桌。"}
+            : "这台设备暂时无法显示 3D 牌桌，已换成平面牌桌。"}
         </p>
       )}
       <div
@@ -344,12 +361,16 @@ export function Game({
               <div className="action-hint">
                 {target && d ? (
                   <ResponseSource source={target} prompt={actionPrompt} />
+                ) : preview && selected !== null ? (
+                  <WaitPreview tile={selected} preview={preview} />
                 ) : (
                   actionPrompt
                 )}
-                {Object.values(v.self.furiten).some(Boolean) && (
-                  <span className="furiten">振听中：不能荣和，可以自摸</span>
-                )}
+                {!preview &&
+                  !selectedOption &&
+                  Object.values(v.self.furiten).some(Boolean) && (
+                    <span className="furiten">振听中，只能自摸</span>
+                  )}
               </div>
               <div className="action-buttons">
                 {time !== null && (
@@ -420,67 +441,75 @@ export function Game({
             <div className="hand-footer">
               <span>
                 {own.riichi === "ESTABLISHED"
-                  ? "已立直：摸到的牌直接打出，可和牌或暗杠"
-                  : "按 ← → 选牌，Enter 打出；R 立直，C 吃，P 碰，K 杠，W 和，空格过"}
+                  ? "已立直，可摸切、和牌或在满足条件时暗杠"
+                  : "← → 选牌　Enter 打出　R 立直　C 吃　P 碰　K 杠　W 和　空格 过"}
               </span>
               <span>你是{wind(own.seatWind)}家</span>
             </div>
           </div>
-          <div
-            className={`auto-status ${a.autoDiscard || a.noCall ? "enabled" : ""}`}
-          >
-            <span role="status" aria-live="polite">
-              {a.autoStatus}
-            </span>
-            {(a.autoDiscard || a.noCall) && (
-              <>
-                <button
-                  className="secondary"
-                  onClick={() => a.intervene()}
-                  disabled={!can}
-                >
-                  这一手我来
-                </button>
-                <button
-                  className="text-button"
-                  onClick={() => a.stopAutomatic()}
-                >
-                  全部关闭
-                </button>
-              </>
-            )}
-          </div>
-          <div className="table-controls" aria-label="牌桌操作设置">
-            <label>
-              <input
-                type="checkbox"
-                checked={a.quick}
-                onChange={(e) => controls.preference("quick", e.target.checked)}
-              />
-              快速出牌
-            </label>
-            <label title="摸到什么打什么；能和、能杠时停下等你">
-              <input
-                type="checkbox"
-                checked={a.autoDiscard}
-                disabled={!a.autoDiscard && !a.canEnableAutomatic}
-                onChange={(e) => a.setAutomatic("discard", e.target.checked)}
-              />
-              自动摸切
-            </label>
-            <label title="他家打牌不吃、不碰、不杠；能荣和时仍会停下">
-              <input
-                type="checkbox"
-                checked={a.noCall}
-                disabled={!a.noCall && !a.canEnableAutomatic}
-                onChange={(e) => a.setAutomatic("noCall", e.target.checked)}
-              />
-              不鸣牌
-            </label>
+          <div className="table-settings">
+            <div
+              className="table-controls"
+              role="group"
+              aria-label="牌桌操作设置"
+            >
+              <label>
+                <input
+                  type="checkbox"
+                  checked={a.quick}
+                  onChange={(e) =>
+                    controls.preference("quick", e.target.checked)
+                  }
+                />
+                快速出牌
+              </label>
+              <label title="摸到什么打什么；能和、能杠时停下等你">
+                <input
+                  type="checkbox"
+                  checked={a.autoDiscard}
+                  disabled={!a.autoDiscard && !a.canEnableAutomatic}
+                  onChange={(e) => a.setAutomatic("discard", e.target.checked)}
+                />
+                自动摸切
+              </label>
+              <label title="他家打牌不吃、不碰、不杠；能荣和时仍会停下">
+                <input
+                  type="checkbox"
+                  checked={a.noCall}
+                  disabled={!a.noCall && !a.canEnableAutomatic}
+                  onChange={(e) => a.setAutomatic("noCall", e.target.checked)}
+                />
+                不鸣牌
+              </label>
+            </div>
+            <div
+              className={`auto-status ${a.autoDiscard || a.noCall ? "enabled" : ""}`}
+            >
+              <span role="status" aria-live="polite">
+                {a.autoStatus}
+              </span>
+              {(a.autoDiscard || a.noCall) && (
+                <>
+                  <button
+                    className="secondary"
+                    onClick={() => a.intervene()}
+                    disabled={!can}
+                  >
+                    这一手我来
+                  </button>
+                  <button
+                    className="text-button"
+                    onClick={() => a.stopAutomatic()}
+                  >
+                    全部关闭
+                  </button>
+                </>
+              )}
+            </div>
           </div>
           {controls.quickHelp && (
             <div className="operation-help" role="status">
-              快速出牌已开：点一下就打出，不再确认。立直时仍要先选牌。
+              快速出牌已开，点一下就打出。立直时仍要先选牌。
               <button
                 className="text-button"
                 onClick={controls.closeQuickHelp}
@@ -616,212 +645,99 @@ export function Game({
       {hand.phase === "HAND_RESULT" &&
         v.lastHandResult &&
         held !== hand.handId && (
-          <div className="modal-shade result-shade">
-            <section className="modal result-modal">
-              <h2>
-                {resultNames[v.lastHandResult.reason] ??
-                  v.lastHandResult.reason}
-              </h2>
-              <p className="modal-sub">这一局，落定</p>
-              <HandResult
-                key={v.lastHandResult.settlementId}
-                result={v.lastHandResult}
-                view={v}
-              />
-              <p className="auto-next">
-                {v.matchResult ? "稍后揭晓全场" : "下一局"}，{" "}
-                {seconds} 秒
-              </p>
-            </section>
-          </div>
+          <ResultDialog className="result-modal">
+            <h2 id="result-title">
+              {resultNames[v.lastHandResult.reason] ?? v.lastHandResult.reason}
+            </h2>
+            <p className="modal-sub">
+              {wind(hand.roundWind)} {hand.roundNumber} 局 · {hand.honba} 本场
+            </p>
+            <HandResult
+              key={v.lastHandResult.settlementId}
+              result={v.lastHandResult}
+              players={v.players}
+              seats={hand.seats}
+              viewer={self}
+              indicators={hand.doraIndicators}
+            />
+            <p className="auto-next">
+              {v.matchResult ? "稍后揭晓全场" : "下一局"}， {seconds} 秒
+            </p>
+          </ResultDialog>
         )}
       {finished && v.matchResult && (
-        <div className="modal-shade">
-          <section className="modal final-modal">
-            <h2>一场终了</h2>
-            <p className="modal-sub">灯还亮着，谢谢同桌</p>
-            <p className="muted">{endNames[v.matchResult.reason]}</p>
-            <div className="rankings">
-              {[...v.players]
-                .sort(
-                  (a, b) =>
-                    v.matchResult!.ranks[a.seat] - v.matchResult!.ranks[b.seat],
-                )
-                .map((p) => (
-                  <div
-                    key={p.seat}
-                    className={p.seat === self ? "is-self" : ""}
-                  >
-                    <span className="rank">
-                      0{v.matchResult!.ranks[p.seat]}
-                    </span>
-                    <span>
-                      <Avatar id={p.avatarId} /> {p.displayName}
-                      {p.seat === self ? "（你）" : ""}
-                    </span>
-                    <strong>{p.points.toLocaleString()}</strong>
-                    <small>
-                      {p.points >= 25000 ? "+" : ""}
-                      {(p.points - 25000).toLocaleString()}
-                    </small>
-                    <RatingDeltaCell
-                      change={v.matchResult!.ratingChanges?.[p.seat]}
-                    />
-                  </div>
-                ))}
-            </div>
-            <RatingSummary change={v.matchResult.ratingChanges?.[self]} />
-            <div className="final-actions">
-              <button className="secondary" onClick={onReplay}>
-                看牌谱
+        <ResultDialog className="final-modal">
+          <h2 id="result-title">一场终了</h2>
+          <p className="modal-sub">灯还亮着，谢谢同桌</p>
+          <p className="muted">{endNames[v.matchResult.reason]}</p>
+          <Standings
+            viewer={self}
+            members={v.players.map((p) => ({
+              ...p,
+              rank: v.matchResult!.ranks[p.seat],
+              netPoints: v.matchResult!.netPoints[p.seat],
+              rating: v.matchResult!.ratingChanges?.[p.seat],
+            }))}
+          />
+          <RatingSummary change={v.matchResult.ratingChanges?.[self]} />
+          {(!network || resultError) && (
+            <p className="account-error" role="alert">
+              {network ? resultError : "连接中断，重连后可继续开桌"}
+            </p>
+          )}
+          <div className="final-actions">
+            <button className="secondary" onClick={onReplay}>
+              看牌谱
+            </button>
+            {onRematch ? (
+              <button
+                className="primary"
+                disabled={resultBusy}
+                onClick={onRematch}
+              >
+                再来一场
               </button>
-              {onRematch ? (
-                <button className="primary" onClick={onRematch}>
-                  再来一场
-                </button>
-              ) : (
-                <p>等房主再点一盏灯</p>
-              )}
-              <button className="text-button" onClick={onNew}>
-                换张桌子
-              </button>
-              <button className="text-button" onClick={onHome}>
-                返回首页
-              </button>
-            </div>
-          </section>
-        </div>
+            ) : (
+              <p>等房主再点一盏灯</p>
+            )}
+            <button
+              className="text-button"
+              disabled={resultBusy}
+              onClick={onNew}
+            >
+              换张桌子
+            </button>
+            <button className="text-button" onClick={onHome}>
+              返回首页
+            </button>
+          </div>
+        </ResultDialog>
       )}
     </main>
   );
 }
-function HandResult({
-  result: r,
-  view: v,
+
+function ResultDialog({
+  className,
+  children,
 }: {
-  result: Result;
-  view: MatchView;
+  className: string;
+  children: React.ReactNode;
 }) {
-  const [details, setDetails] = useState(false);
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
   return (
-    <>
-      {r.wins.map((w) => (
-        <div className="win-detail" key={w.winnerSeat}>
-          <h3>
-            {v.players[w.winnerSeat].displayName}{" "}
-            <small>
-              {w.method === "TSUMO"
-                ? "自摸"
-                : w.method === "RON"
-                  ? `荣和，${v.players[w.sourceSeat!].displayName} 放铳`
-                  : "流局满贯"}
-            </small>
-          </h3>
-          <div className="result-hand">
-            <div className="reveal-tiles">
-              {r.revealedHands
-                .find((h) => h.seat === w.winnerSeat)
-                ?.concealedTiles.map((t) => (
-                  <Tile key={t} tile={t} small />
-                ))}
-              {w.winningTile !== null && (
-                <Tile tile={w.winningTile} mark small />
-              )}
-            </div>
-            {v.hand.seats[w.winnerSeat].melds.length > 0 && (
-              <Melds
-                melds={v.hand.seats[w.winnerSeat].melds}
-                owner={w.winnerSeat}
-              />
-            )}
-          </div>
-          <div className="yaku-list">
-            {w.yaku.map((y, i) => (
-              <span key={i}>
-                {yakuName(y)}{" "}
-                <b>
-                  {y.yakumanMultiplier
-                    ? `${y.yakumanMultiplier} 倍役满`
-                    : `${y.han} 番`}
-                </b>
-              </span>
-            ))}
-          </div>
-          <div className="score-summary">
-            {w.yakumanMultiplier
-              ? `${w.yakumanMultiplier} 倍役满`
-              : w.fu === null
-                ? "满贯"
-                : `${w.han} 番 ${w.fu} 符`}{" "}
-            <small>
-              <span>宝牌 {w.dora.omote}</span>
-              <span>赤 {w.dora.aka}</span>
-              <span>里 {w.dora.ura}</span>
-            </small>
-          </div>
-        </div>
-      ))}
-      {r.tenpaiSeats && (
-        <p>
-          {r.tenpaiSeats.length
-            ? r.tenpaiSeats.map((s) => v.players[s].displayName).join("、") +
-              " 听牌"
-            : "四家皆未听牌"}
-        </p>
-      )}
-      <div className="result-points">
-        {v.players.map((p) => (
-          <div key={p.seat}>
-            <small>{p.displayName}</small>
-            <b
-              className={
-                r.delta[p.seat] > 0
-                  ? "positive"
-                  : r.delta[p.seat] < 0
-                    ? "negative"
-                    : ""
-              }
-            >
-              {r.delta[p.seat] > 0 ? "+" : ""}
-              {r.delta[p.seat].toLocaleString()}
-            </b>
-            <span>{r.pointsAfter[p.seat].toLocaleString()}</span>
-          </div>
-        ))}
-      </div>
-      {r.transfers.length > 0 && (
-        <button
-          className="text-button"
-          aria-expanded={details}
-          onClick={() => setDetails(!details)}
-        >
-          {details ? "收起" : "展开"}点数往来 {details ? "−" : "＋"}
-        </button>
-      )}
-      {details && (
-        <div className="ledger">
-          {r.transfers.map((t) => (
-            <p key={t.transferId}>
-              <span>
-                {t.from === "KYOTAKU" ? "供托" : v.players[t.from].displayName}{" "}
-                → {t.to === "KYOTAKU" ? "供托" : v.players[t.to].displayName}
-              </span>
-              <b>{t.amount.toLocaleString()}</b>
-              <small>
-                {
-                  {
-                    HAND_VALUE: "和牌",
-                    HONBA: "本场",
-                    NOTEN: "未听罚符",
-                    KYOTAKU_AWARD: "供托",
-                    FINAL_KYOTAKU: "终局供托",
-                  }[t.reason]
-                }
-              </small>
-            </p>
-          ))}
-        </div>
-      )}
-    </>
+    <dialog
+      ref={ref}
+      className={`modal ${className}`}
+      aria-labelledby="result-title"
+      onCancel={(event) => event.preventDefault()}
+    >
+      {children}
+    </dialog>
   );
 }

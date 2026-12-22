@@ -1,4 +1,5 @@
 import type { Action, Frame, Option, Receipt } from "../../shared/types";
+import { distinctCalls } from "../../shared/game-feedback";
 
 export const AUTO_WAIT_MS = 500;
 export const CALL_TYPES = ["CHI", "PON", "DAIMINKAN"];
@@ -476,7 +477,7 @@ export class TableActions {
     );
     if (!options.length) return;
     this.intervene();
-    this.modal = { options, index: 0, passRon: false };
+    this.modal = { options: distinctCalls(options), index: 0, passRon: false };
     this.deps.changed();
   }
   pass() {

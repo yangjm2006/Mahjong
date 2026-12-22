@@ -1,25 +1,27 @@
-import type { GameEvent, GameState } from "./engine.ts";
+import type { GameState } from "./engine.ts";
+import type { GameEvent, GameEventData } from "../../shared/replay.ts";
 import {
-  PROTOCOL,
+  STARTING_POINTS,
+  pointChanges,
   type HistorySummary,
   type HistoryMember,
   type MatchFormat,
   type MatchMode,
-  type Meld,
 } from "../../shared/types.ts";
 
 /** Older games shared their live pon object with the original call event. */
 export function replayEvent(event: GameEvent): GameEvent {
   if (event.type !== "CALL_RESOLVED") return event;
-  const data = event.data as { meld?: Meld } | null;
-  const meld = data?.meld;
+  const { data } = event;
+  const meld = data.meld;
   if (
     meld?.type !== "KAKAN" ||
     typeof meld.addedTile !== "number" ||
     meld.addedTile === meld.calledTile ||
     !Array.isArray(meld.tiles) ||
     meld.tiles.length !== 4
-  ) return event;
+  )
+    return event;
   const tiles = meld.tiles.filter((tile) => tile !== meld.addedTile);
   if (tiles.length !== 3) return event;
   return {
@@ -81,9 +83,9 @@ export function summarize(g: GameState): HistorySummary | null {
         : null,
     points: g.status === "FINISHED" ? r!.finalPoints[seat] : p.points,
     rank: g.status === "FINISHED" ? r!.ranks[seat] : null,
-    netPoints: g.status === "FINISHED" ? r!.finalPoints[seat] - 25000 : 0,
-    rating:
-      g.status === "FINISHED" ? (r!.ratingChanges?.[seat] ?? null) : null,
+    netPoints:
+      g.status === "FINISHED" ? r!.finalPoints[seat] - STARTING_POINTS : 0,
+    rating: g.status === "FINISHED" ? (r!.ratingChanges?.[seat] ?? null) : null,
   }));
   if (
     members.some(
@@ -96,17 +98,13 @@ export function summarize(g: GameState): HistorySummary | null {
   const hands: HistorySummary["hands"] = [];
   const seen = new Set<string>();
   let handIndex = 0;
-  const info = new Map<
-    string,
-    { handIndex: number; round: number; roundNumber: number; honba: number }
-  >();
+  const info = new Map<string, GameEventData["DEAL"] & { handIndex: number }>();
   for (const e of g.events) {
     if (e.type === "DEAL") {
-      const d = e.data as { round: number; roundNumber: number; honba: number };
-      info.set(e.handId, { handIndex: ++handIndex, ...d });
+      info.set(e.handId, { handIndex: ++handIndex, ...e.data });
     }
     if (e.type === "HAND_SETTLED") {
-      const d = e.data as NonNullable<GameState["lastResult"]>;
+      const d = e.data;
       if (seen.has(d.settlementId)) continue;
       seen.add(d.settlementId);
       const h = info.get(e.handId);
@@ -118,7 +116,9 @@ export function summarize(g: GameState): HistorySummary | null {
           roundNumber: h.roundNumber,
           honba: h.honba,
           reason: d.reason,
-          delta: d.delta,
+          delta: h.points
+            ? pointChanges(d.pointsAfter, h.points)
+            : (d.handDelta ?? d.delta),
           pointsAfter: d.pointsAfter,
         });
     }
@@ -148,6 +148,17 @@ export function publicSummary(
 ): HistorySummary {
   return {
     ...s,
+    // Older persisted summaries stored the settlement-only delta. Reconstruct
+    // the full change where the start is known, without rewriting saved games.
+    hands: s.hands.map((hand, i) => {
+      const previous = s.hands[i - 1];
+      if (hand.handIndex !== 1 && previous?.handIndex !== hand.handIndex - 1)
+        return hand;
+      return {
+        ...hand,
+        delta: pointChanges(hand.pointsAfter, previous?.pointsAfter),
+      };
+    }),
     members: s.members.map((m) => ({
       ...m,
       userId: m.userId === userId ? userId : null,

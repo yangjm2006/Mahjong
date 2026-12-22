@@ -1,7 +1,7 @@
+import { reportPath } from "./report-path.ts";
 import { avatarPNG } from "./avatar-fixture.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { PNG } from "pngjs";
 import { deflateSync } from "node:zlib";
@@ -241,7 +241,7 @@ test("V4.1 all supported yaku have a physically valid hand that scores the named
     });
   }
   writeFileSync(
-    "reports/v41-yaku-examples.json",
+    reportPath("v41-yaku-examples.json"),
     JSON.stringify(
       {
         allSupportedYaku: 42,

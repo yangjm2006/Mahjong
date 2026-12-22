@@ -17,13 +17,22 @@ if (
 )
   throw Error("An isolated mahjong_v3_auth_test_* database is required");
 const dir = mkdtempSync(join(tmpdir(), "mj-auth-storage-"));
-if (!process.env.DATABASE_URL)
-  process.env.SQLITE_PATH = join(dir, "test.sqlite");
 const store = new Store();
-await store.open();
+const target = process.env.DATABASE_URL
+  ? { databaseUrl: process.env.DATABASE_URL }
+  : { sqlitePath: join(dir, "test.sqlite") };
+await store.open(target);
 await store.initV2();
 const checks: string[] = [];
 try {
+  if (store.pool) {
+    const concurrent = new Store();
+    await assert.rejects(concurrent.open(target), /Another Mahjong process/);
+    assert.equal(concurrent.pool, null);
+    assert.equal(concurrent.lock, null);
+    await concurrent.close();
+    checks.push("second server refused and its connections released");
+  }
   assert.equal((await store.list("session")).length, 0);
   assert.equal((await store.list("room")).length, 0);
   const config = {

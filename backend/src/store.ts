@@ -21,6 +21,12 @@ export interface Write {
   id: string;
   data: unknown;
 }
+type StoreTarget = { sqlitePath: string } | { databaseUrl: string };
+function configuredStore(): StoreTarget {
+  return process.env.DATABASE_URL
+    ? { databaseUrl: process.env.DATABASE_URL }
+    : { sqlitePath: process.env.SQLITE_PATH ?? "data/mahjong.sqlite" };
+}
 function summaryRow(row: any, postgres: boolean): HistorySummary | null {
   if (!row) return null;
   const s: HistorySummary = postgres ? row.payload : JSON.parse(row.payload);
@@ -61,31 +67,43 @@ export class Store {
   sqlite: DatabaseSync | null = null;
   pool: pg.Pool | null = null;
   lock: pg.PoolClient | null = null;
-  async open() {
-    if (process.env.DATABASE_URL) {
+  async open(target: StoreTarget = configuredStore()) {
+    if (this.pool || this.sqlite) throw Error("Store already open");
+    if ("databaseUrl" in target) {
+      if (!target.databaseUrl) throw Error("Database URL is required");
       this.pool = new pg.Pool({
-        connectionString: process.env.DATABASE_URL,
+        connectionString: target.databaseUrl,
         max: 5,
       });
-      this.lock = await this.pool.connect();
-      const r = await this.lock.query(
-        "SELECT pg_try_advisory_lock(849273161) AS locked",
-      );
-      if (!r.rows[0].locked)
-        throw Error("Another Mahjong process owns the database");
-      await this.pool.query(
-        "CREATE TABLE IF NOT EXISTS documents (kind TEXT NOT NULL,id TEXT NOT NULL,payload JSONB NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),PRIMARY KEY(kind,id))",
-      );
+      try {
+        this.lock = await this.pool.connect();
+        const r = await this.lock.query(
+          "SELECT pg_try_advisory_lock(849273161) AS locked",
+        );
+        if (!r.rows[0].locked)
+          throw Error("Another Mahjong process owns the database");
+        await this.lock.query(
+          "CREATE TABLE IF NOT EXISTS documents (kind TEXT NOT NULL,id TEXT NOT NULL,payload JSONB NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),PRIMARY KEY(kind,id))",
+        );
+      } catch (error) {
+        await this.close();
+        throw error;
+      }
     } else {
       if (process.env.NODE_ENV === "production")
         throw Error("Production requires DATABASE_URL (PostgreSQL)");
-      const path = resolve(process.env.SQLITE_PATH ?? "data/mahjong.sqlite");
+      const path = resolve(target.sqlitePath);
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
       this.sqlite = new DatabaseSync(path);
-      chmodSync(path, 0o600);
-      this.sqlite.exec(
-        "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS documents (kind TEXT NOT NULL,id TEXT NOT NULL,payload TEXT NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(kind,id));",
-      );
+      try {
+        chmodSync(path, 0o600);
+        this.sqlite.exec(
+          "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS documents (kind TEXT NOT NULL,id TEXT NOT NULL,payload TEXT NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(kind,id));",
+        );
+      } catch (error) {
+        await this.close();
+        throw error;
+      }
     }
   }
   async initV2() {
@@ -424,10 +442,12 @@ export class Store {
   async close() {
     this.sqlite?.close();
     this.sqlite = null;
-    if (this.lock) {
-      await this.lock.query("SELECT pg_advisory_unlock(849273161)");
-      this.lock.release();
-    }
-    await this.pool?.end();
+    // The advisory lock belongs to this session. Always retire it, including
+    // after a failed startup, so the pool never waits on a checked-out client.
+    this.lock?.release(true);
+    this.lock = null;
+    const pool = this.pool;
+    this.pool = null;
+    await pool?.end();
   }
 }

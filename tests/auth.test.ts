@@ -1,3 +1,4 @@
+import { reportPath } from "./report-path.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -14,7 +15,6 @@ import {
   Passwords,
   email,
   validatePassword,
-  unseal,
   mac,
 } from "../backend/src/auth/crypto.ts";
 import { AuthError, type AuthContext } from "../backend/src/auth/types.ts";
@@ -28,14 +28,10 @@ async function fixture(
     environment?: "preview" | "production";
   } = {},
 ) {
-  const dir = mkdtempSync(join(tmpdir(), "mj-auth-")),
-    saved = process.env.SQLITE_PATH;
-  process.env.SQLITE_PATH = join(dir, "auth.sqlite");
+  const dir = mkdtempSync(join(tmpdir(), "mj-auth-"));
   const store = new Store();
-  await store.open();
+  await store.open({ sqlitePath: join(dir, "auth.sqlite") });
   await store.initV2();
-  if (saved === undefined) delete process.env.SQLITE_PATH;
-  else process.env.SQLITE_PATH = saved;
   let now = Date.now();
   const config: AuthConfig = {
     ...authConfig({}),
@@ -669,7 +665,7 @@ test("V3 crypto: Unicode password lengths, no trimming, ASCII email rules, Argon
   assert(maxActive <= 2);
   assert(ticks > 0);
   writeFileSync(
-    "reports/v41-password-benchmark.json",
+    reportPath("v41-password-benchmark.json"),
     JSON.stringify(
       {
         at: new Date().toISOString(),
@@ -960,12 +956,8 @@ test("V3 T30: SQLite backup restores accounts, legacy revocation and new-session
     const done = await register(f, "legacy-token");
     const path = join(dir, "restored.sqlite");
     f.store.sqlite!.exec(`VACUUM INTO '${path.replaceAll("'", "''")}'`);
-    const saved = process.env.SQLITE_PATH;
-    process.env.SQLITE_PATH = path;
     restored = new Store();
-    await restored.open();
-    if (saved === undefined) delete process.env.SQLITE_PATH;
-    else process.env.SQLITE_PATH = saved;
+    await restored.open({ sqlitePath: path });
     const auth = new AuthService(
       restored,
       { ...f.config, enabled: false, emailEnabled: false },

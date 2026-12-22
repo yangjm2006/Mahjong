@@ -1,3 +1,4 @@
+import { reportPath } from "./report-path.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type TLSSocket } from "node:tls";
@@ -133,7 +134,7 @@ test(
       assert(!messages[0].includes("test-smtp-password"));
       assert(messages[0].includes("multipart/alternative"));
       writeFileSync(
-        "reports/v41-smtp-protocol.json",
+        reportPath("v41-smtp-protocol.json"),
         JSON.stringify(
           {
             at: new Date().toISOString(),

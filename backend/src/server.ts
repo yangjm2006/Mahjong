@@ -1,20 +1,35 @@
 import { SocialService } from "./social/service.ts";
 import { mountSocialRoutes } from "./social/http.ts";
-import { DEFAULT_AVATAR } from "../../shared/social.ts";
+import { DEFAULT_AVATAR, nicknameSchema } from "../../shared/social.ts";
 import express, { type Request, type Response } from "express";
 import { createServer } from "node:http";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { setTimeout as pause } from "node:timers/promises";
-import { summarize, publicSummary, decodeCursor, replayEvent } from "./history.ts";
-import { backfill, normalizeRoom, normalizeGame } from "./migration.ts";
 import {
+  summarize,
+  publicSummary,
+  decodeCursor,
+  replayEvent,
+} from "./history.ts";
+import {
+  backfill,
+  normalizeRoom,
+  normalizeGame,
+  restoreRoom,
+} from "./migration.ts";
+import {
+  botMember,
   checkGeneration,
   clearPreparation,
+  departureFor,
+  roomChanged,
   seatMember,
   removeMember,
   openRematch,
   expireOffline,
+  startingSeats,
+  transferSchema,
 } from "./lobby.ts";
 import { measure, flushMetrics } from "./metrics.ts";
 import { botReadyAt } from "./bot-timing.ts";
@@ -38,16 +53,17 @@ import { Server, type Socket } from "socket.io";
 import { z } from "zod";
 import { Store, type Write } from "./store.ts";
 import { BotPool } from "./bot-pool.ts";
+import { RoomDirectory } from "./room-directory.ts";
 import { botLevelOf } from "./bot.ts";
 import { attachRating, seatRating, type RatingSettlement } from "./rating.ts";
-import { BOT_RATINGS, INITIAL_RATING } from "../../shared/rating.ts";
+import { INITIAL_RATING } from "../../shared/rating.ts";
 import {
   uid,
-  quad,
   createGame,
+  draftGame,
   project,
   apply,
-  timeout,
+  timeoutOption,
   advanceResult,
   assertInvariants,
   log,
@@ -57,17 +73,16 @@ import {
 import {
   PROTOCOL,
   APP_VERSION,
-  BOT_POLICY_VERSION,
   BOT_LEVELS,
   AUTOPILOT_BOT_LEVEL,
   type BotLevel,
   type MatchFormat,
-  type MatchMode,
   RULESET,
   SEATS,
   type Seat,
   type Room,
   type Member,
+  type SeatTransfer,
   type MatchQueueStatus,
   type PublicLobby,
   type PublicRoomSummary,
@@ -75,7 +90,6 @@ import {
   type Frame,
   type Receipt,
   type Action,
-  type Envelope,
 } from "../../shared/types.ts";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const release = existsSync(resolve(root, "release.json"))
@@ -110,9 +124,35 @@ interface HttpReceipt {
   status: number;
   data: unknown;
 }
-const rooms = new Map(
-  (await store.list<Room>("room")).map((x) => [x.id, normalizeRoom(x.data)]),
-);
+async function loadRooms(restart = false) {
+  const rows = await store.list<Room>("room");
+  if (!restart)
+    return new RoomDirectory(rows.map((row) => normalizeRoom(row.data)));
+  // Reconcile outstanding invitations via the room write hook, even when
+  // presence hasn't changed. Do not rewrite the entire archive at every boot.
+  const invited = await store.transaction(
+    async (tx) =>
+      new Set(
+        (
+          await tx.rows<{ room_id: string }>(
+            "SELECT DISTINCT room_id FROM room_invitations WHERE state='PENDING'",
+          )
+        ).map((r) => r.room_id),
+      ),
+  );
+  const now = Date.now();
+  const writes: Write[] = [];
+  const directory = new RoomDirectory();
+  for (const { data } of rows) {
+    if (restoreRoom(data, now) || invited.has(data.roomId))
+      writes.push({ kind: "room", id: data.roomId, data });
+    directory.put(data);
+    if (writes.length === 100) await store.commit(writes.splice(0));
+  }
+  if (writes.length) await store.commit(writes);
+  return directory;
+}
+let rooms = new RoomDirectory();
 const games = new Map(
   (await store.activeGames<GameState>()).map((x) => [x.id, x.data]),
 );
@@ -124,6 +164,7 @@ const bindings = new Map<
 >();
 const subscriptions = new Map<string, string>();
 const queue = new Map<string, { format: MatchFormat; since: number }>();
+let closing = false;
 let publicTimer: NodeJS.Timeout | null = null;
 const clocks = new Map<string, number>();
 const bots = new BotPool();
@@ -323,15 +364,6 @@ async function avatarFor(userId: string) {
     )?.avatar_id ?? DEFAULT_AVATAR
   );
 }
-function current(userId: string) {
-  return (
-    [...rooms.values()].find(
-      (r) =>
-        ["WAITING", "PLAYING"].includes(r.status) &&
-        r.slots.some((m) => m?.userId === userId),
-    ) ?? null
-  );
-}
 function roomFor(roomId: string, userId: string): Room {
   const r = rooms.get(roomId) ?? fail("NOT_FOUND", "房间不存在", 404);
   if (!r.slots.some((m) => m?.userId === userId))
@@ -342,41 +374,37 @@ async function gameFor(
   matchId: string,
   userId: string,
 ): Promise<{ g: GameState; s: Seat }> {
-  let g = games.get(matchId);
+  const cached = games.get(matchId);
+  let g = cached;
   if (!g) {
     const summary = await store.summary(matchId, userId);
     if (!summary) fail("FORBIDDEN", "你不是这场比赛的参与者", 403);
     g = (await store.get<GameState>("match", matchId)) ?? undefined;
   }
   if (!g) return fail("NOT_FOUND", "比赛不存在", 404);
-  g = normalizeGame(g);
+  if (!cached) normalizeGame(g);
   const s = g.players.findIndex((p) => p.userId === userId);
   if (s < 0) fail("FORBIDDEN", "你不是这场比赛的参与者", 403);
-  return { g: structuredClone(g), s: s as Seat };
+  // Store reads already return a fresh JSON document.
+  return { g: cached ? draftGame(g) : g, s: s as Seat };
 }
-function roomChanged(r: Room) {
-  r.roomVersion++;
-  r.roomViewSeq++;
-}
-function frames(g: GameState): Frame[] {
-  return SEATS.map((s) => {
-    const state = project(g, s),
-      hash = sha(canonical({ state, epoch: g.serverEpoch }));
-    if (g.viewHashes[s] !== hash) {
-      g.viewHashes[s] = hash;
-      g.viewSeq[s]++;
-    }
-    return {
-      protocolVersion: PROTOCOL,
-      serverTime: Date.now(),
-      matchId: g.matchId,
-      serverEpoch: g.serverEpoch,
-      streamId: g.streamIds[s],
-      viewSeq: g.viewSeq[s],
-      syncId: null,
-      state,
-    };
-  });
+function frameFor(g: GameState, s: Seat): Frame {
+  const state = project(g, s),
+    hash = sha(canonical({ state, epoch: g.serverEpoch }));
+  if (g.viewHashes[s] !== hash) {
+    g.viewHashes[s] = hash;
+    g.viewSeq[s]++;
+  }
+  return {
+    protocolVersion: PROTOCOL,
+    serverTime: Date.now(),
+    matchId: g.matchId,
+    serverEpoch: g.serverEpoch,
+    streamId: g.streamIds[s],
+    viewSeq: g.viewSeq[s],
+    syncId: null,
+    state,
+  };
 }
 function clock(g: GameState) {
   if (g.window && !clocks.has(g.window.windowId))
@@ -399,19 +427,23 @@ const io = new Server(http, {
 });
 const ns = io.of("/game");
 function publishRoom(r: Room) {
-  const previous = rooms.get(r.roomId);
-  rooms.set(r.roomId, r);
+  const previous = rooms.put(r);
   if (r.visibility === "PUBLIC" || previous?.visibility === "PUBLIC")
     publicRoomsChanged();
   if (r.status === "WAITING")
     for (const m of r.slots) if (m?.userId) leaveQueue(m.userId);
   social.roomPresenceChanged(previous, r);
-  for (const socket of ns.sockets.values())
-    if (
-      socket.rooms.has(`room:${r.roomId}`) &&
-      auth.resolveHash(socket.data.sessionHash)
-    )
-      socket.emit("room:view", r);
+  const topic = `room:${r.roomId}`;
+  for (const id of ns.adapter.rooms.get(topic) ?? []) {
+    const socket = ns.sockets.get(id);
+    if (!socket) continue;
+    const viewer = auth.resolveHash(socket.data.sessionHash);
+    if (!viewer || !r.slots.some((m) => m?.userId === viewer.userId)) {
+      void socket.leave(topic);
+      continue;
+    }
+    socket.emit("room:view", r);
+  }
 }
 let staged: { writes: Write[]; effects: (() => void)[] } | null = null;
 async function save(g: GameState | null, r: Room | null, extra: Write[] = []) {
@@ -430,7 +462,7 @@ async function save(g: GameState | null, r: Room | null, extra: Write[] = []) {
     }
     const summary = summarize(g);
     if (summary) writes.push({ kind: "history", id: g.matchId, data: summary });
-    fs = frames(g);
+    fs = SEATS.map((seat) => frameFor(g, seat));
     writes.push(
       { kind: "match", id: g.matchId, data: g },
       ...fs.map((f) => ({
@@ -453,16 +485,11 @@ async function save(g: GameState | null, r: Room | null, extra: Write[] = []) {
       }
     }
   }
-  if (r)
-    for (const m of r.slots)
-      if (m)
-        m.rating =
-          m.participantKind === "BOT"
-            ? BOT_RATINGS[m.botLevel ?? "STANDARD"]
-            : m.userId
-              ? (ratedAfter.get(m.userId) ?? ratingOf(m.userId))
-              : null;
-  if (r) writes.push({ kind: "room", id: r.roomId, data: r });
+  if (r) {
+    const updatedRating = (id: string) => ratedAfter.get(id) ?? ratingOf(id);
+    for (const m of r.slots) if (m) m.rating = seatRating(m, updatedRating);
+    writes.push({ kind: "room", id: r.roomId, data: r });
+  }
   const effect = () => {
     for (const [id, value] of ratedAfter) ratingCache.set(id, value);
     if (r) publishRoom(r);
@@ -516,7 +543,7 @@ const auth = new AuthService(store, authSettings, {
   serialize: enqueue,
   assertReleased(session) {
     const b = bindings.get(session.userId);
-    if (b?.sessionHash === session.tokenHash && current(session.userId))
+    if (b?.sessionHash === session.tokenHash && rooms.current(session.userId))
       throw new AuthError(
         "CONTROL_RELEASE_REQUIRED",
         "请先明确托管并退出牌桌控制，或离开准备厅",
@@ -534,11 +561,11 @@ console.log(
 const social = new SocialService(store, auth, {
   serialize: enqueue,
   connected: (id) => bindings.has(id),
+  ratingOf,
+  roomStatus: (id) => rooms.current(id)?.status,
   roomChanged: publishRoom,
   reloadRooms: async () => {
-    rooms.clear();
-    for (const row of await store.list<Room>("room"))
-      rooms.set(row.id, normalizeRoom(row.data));
+    rooms = await loadRooms();
   },
   notify: (id, data) => {
     if (
@@ -554,7 +581,8 @@ const social = new SocialService(store, auth, {
   },
 });
 store.roomWriteHook = (tx, r) => social.reconcileRoom(tx, r);
-app.use((req, _res, next) => {
+rooms = await loadRooms(true);
+app.use("/api", (req, _res, next) => {
   const hash = rawSessionHash(req);
   if (hash) void social.touch(hash).catch(() => {});
   next();
@@ -566,7 +594,9 @@ const socialTimer = setInterval(() => {
 }, 3000);
 socialTimer.unref();
 const socialCleanup = setInterval(() => {
-  void social.cleanup(Number(process.env.SOCIAL_CLEANUP_BATCH??100)).catch(() => {});
+  void social
+    .cleanup(Number(process.env.SOCIAL_CLEANUP_BATCH ?? 100))
+    .catch(() => {});
 }, 3600000);
 socialCleanup.unref();
 const mailQueue = new MailQueue(auth);
@@ -601,7 +631,7 @@ async function releaseAuthContext(hash: string, forced: boolean) {
         bindings.delete(identity.userId);
       subscriptions.delete(b.socketId);
     };
-    const r = current(identity.userId);
+    const r = rooms.current(identity.userId);
     if (r) {
       const changed = structuredClone(r),
         m = changed.slots.find((m) => m?.userId === identity.userId);
@@ -668,15 +698,6 @@ mountAuthRoutes({
     }),
   errorData,
 });
-for (const r of rooms.values()) {
-  for (const m of r.slots)
-    if (m?.participantKind === "HUMAN") {
-      m.connected = false;
-      if (r.isRematchLobby && r.status === "WAITING")
-        r.offlineSince[m.userId!] ??= Date.now();
-    }
-  await store.commit([{ kind: "room", id: r.roomId, data: r }]);
-}
 for (const [matchId, original] of games) {
   const g = structuredClone(original);
   try {
@@ -697,7 +718,7 @@ for (const [matchId, original] of games) {
       !["EAST_ONLY", "HANCHAN"].includes(g.format) ||
       !["1.0", "2.0"].includes(g.protocolVersion)
     ) {
-      const r = rooms.get(g.roomId);
+      const r = structuredClone(rooms.get(g.roomId));
       const ownsRoom = r?.matchId === matchId && r.status === "PLAYING";
       if (ownsRoom) {
         r.status = "ABORTED";
@@ -713,6 +734,7 @@ for (const [matchId, original] of games) {
         },
         ...(ownsRoom ? [{ kind: "room", id: r.roomId, data: r }] : []),
       ]);
+      if (ownsRoom) rooms.put(r);
       games.delete(matchId);
     } else await save(technicalAbort(g), null, [quarantine]);
     console.error(
@@ -831,7 +853,7 @@ route("post", "/sessions/guest", async (req, res) => {
     return;
   }
   const { displayName } = parse(
-    z.object({ displayName: z.string().trim().min(1).max(16) }).strict(),
+    z.object({ displayName: nicknameSchema }).strict(),
     req.body,
   );
   limited(`guest:${req.ip}`, 60);
@@ -851,7 +873,7 @@ route("post", "/sessions/guest", async (req, res) => {
 });
 route("get", "/me", async (req, res) => {
   const u = user(req),
-    r = current(u.userId);
+    r = rooms.current(u.userId);
   res.json({
     data: {
       userId: u.userId,
@@ -865,22 +887,46 @@ route("get", "/me", async (req, res) => {
     },
   });
 });
+/** Called inside a serialized mutation. Both rooms and the receipt commit together. */
+async function releaseWaitingSeat(
+  active: Room | null,
+  userId: string,
+  transfer?: SeatTransfer,
+) {
+  if (!transfer) {
+    if (active) fail("ALREADY_IN_ROOM", "你还在另一张牌桌上，请先回去或离开");
+    return;
+  }
+  const previous =
+    departureFor(active, userId, transfer) ??
+    fail(
+      "LOBBY_GENERATION_CONFLICT",
+      "原来的牌桌有变，已保留你的座位，请回桌查看",
+    );
+  await save(null, previous);
+}
 route("post", "/rooms", async (req, res) =>
   mutation(req, res, async (u) => {
-    parse(
+    const {
+      visibility = "PRIVATE",
+      transfer,
+      ...config
+    } = parse(
       z
         .object({
           format: z.enum(["EAST_ONLY", "HANCHAN"]),
           rulesetId: z.literal(RULESET),
           timePresetId: z.literal("standard-v1"),
           visibility: z.enum(["PRIVATE", "PUBLIC"]).optional(),
+          transfer: transferSchema.optional(),
         })
         .strict(),
       req.body,
     );
-    const active = current(u.userId);
-    if (active) return active;
-    const { visibility = "PRIVATE", ...config } = req.body;
+    const active = rooms.current(u.userId);
+    if (active && !transfer) return active;
+    if (maintenance()) fail("MAINTENANCE", "维护中，暂不开新桌", 503);
+    await releaseWaitingSeat(active, u.userId, transfer);
     const r = newRoom(u.userId, config, visibility, [
       {
         memberId: uid(),
@@ -909,7 +955,7 @@ function newRoom(
   let inviteCode: string;
   do {
     inviteCode = String(randomInt(1_000_000)).padStart(6, "0");
-  } while ([...rooms.values()].some((r) => r.inviteCode === inviteCode));
+  } while (rooms.invited(inviteCode));
   return {
     roomId: uid(),
     lobbyGeneration: 1,
@@ -931,19 +977,23 @@ function newRoom(
     matchId: null,
   };
 }
-/** Seat `u` at `old`; a public table lets a bot give up its seat when no chair is empty. */
-async function seatInto(u: Session, old: Room, takeBotSeat: boolean) {
-  const active = current(u.userId);
-  if (active) {
-    if (active.roomId === old.roomId) return active;
-    fail("ALREADY_IN_ROOM", "你还在另一张牌桌上，请先回去或离开");
-  }
+/** Only public tables offer a bot's seat. A private invitation needs a free seat. */
+async function seatInto(u: Session, old: Room, transfer?: SeatTransfer) {
+  const active = rooms.current(u.userId);
+  if (active?.roomId === old.roomId) return active;
   if (old.status !== "WAITING") fail("ROOM_STARTED", "这一桌已经开局或散了");
   const r = structuredClone(old);
   let slot = r.slots.indexOf(null);
-  if (slot < 0 && takeBotSeat)
+  if (slot < 0 && r.visibility === "PUBLIC")
     slot = r.slots.findIndex((m) => m?.participantKind === "BOT");
-  if (slot < 0) fail("ROOM_FULL", "房间已满");
+  if (slot < 0)
+    fail(
+      "ROOM_FULL",
+      r.slots.some((m) => m?.participantKind === "BOT")
+        ? "这桌已满，请房主先请离一位假想妖"
+        : "这桌已坐满四人",
+    );
+  await releaseWaitingSeat(active, u.userId, transfer);
   seatMember(r, slot, {
     memberId: uid(),
     userId: u.userId,
@@ -959,9 +1009,10 @@ async function seatInto(u: Session, old: Room, takeBotSeat: boolean) {
 }
 route("post", "/rooms/join", async (req, res) =>
   mutation(req, res, async (u) => {
-    const { inviteCode } = parse(
+    const { inviteCode, transfer } = parse(
       z
         .object({
+          transfer: transferSchema.optional(),
           inviteCode: z
             .string()
             .trim()
@@ -972,22 +1023,22 @@ route("post", "/rooms/join", async (req, res) =>
       req.body,
     );
     const old =
-      [...rooms.values()].find((r) => r.inviteCode === inviteCode) ??
-      fail("NOT_FOUND", "邀请码无效", 404);
-    return seatInto(u, old, false);
+      rooms.invited(inviteCode) ?? fail("NOT_FOUND", "邀请码无效", 404);
+    return seatInto(u, old, transfer);
   }),
 );
 // ---- Public rooms: listed for every online player, anyone may sit down. ----
 function onlineCount() {
   const ids = new Set<string>();
-  for (const s of ns.sockets.values())
-    if (s.data.user?.userId) ids.add(s.data.user.userId);
+  for (const s of ns.sockets.values()) {
+    const viewer = auth.resolveHash(s.data.sessionHash);
+    if (viewer) ids.add(viewer.userId);
+  }
   return ids.size;
 }
 function publicLobby(): PublicLobby {
   const list: PublicRoomSummary[] = [];
-  for (const r of rooms.values()) {
-    if (r.status !== "WAITING" || r.visibility !== "PUBLIC") continue;
+  for (const r of rooms.listed()) {
     const openSeats = r.slots.filter(
       (m) => !m || m.participantKind === "BOT",
     ).length;
@@ -1016,7 +1067,7 @@ function publicLobby(): PublicLobby {
   return { rooms: list.slice(0, 50), online: onlineCount() };
 }
 function publicRoomsChanged() {
-  if (publicTimer) return;
+  if (closing || publicTimer) return;
   publicTimer = setTimeout(() => {
     publicTimer = null;
     const data = publicLobby();
@@ -1032,10 +1083,14 @@ route("get", "/rooms/public", async (req, res) => {
 });
 route("post", "/rooms/:roomId/join", async (req, res) =>
   mutation(req, res, async (u) => {
+    const { transfer } = parse(
+      z.object({ transfer: transferSchema.optional() }).strict(),
+      req.body ?? {},
+    );
     const old = rooms.get(String(req.params.roomId));
     if (!old || old.visibility !== "PUBLIC")
       fail("NOT_FOUND", "这一桌已经不在大厅里了", 404);
-    return seatInto(u, old!, true);
+    return seatInto(u, old!, transfer);
   }),
 );
 route("put", "/rooms/:roomId/visibility", async (req, res) =>
@@ -1059,6 +1114,19 @@ route("put", "/rooms/:roomId/visibility", async (req, res) =>
 );
 // ---- Random matchmaking: in-memory queue per format. ----
 const MATCH_BOT_FILL_MS = Number(process.env.MATCH_BOT_FILL_MS ?? 30000);
+function queueCounts(format: MatchFormat) {
+  let waiting = 0,
+    oldest = Infinity;
+  for (const entry of queue.values()) {
+    if (entry.format !== format) continue;
+    waiting++;
+    oldest = Math.min(oldest, entry.since);
+  }
+  return {
+    waiting,
+    botFillAt: waiting >= 2 ? oldest + MATCH_BOT_FILL_MS : null,
+  };
+}
 function queueStatus(userId: string): MatchQueueStatus {
   const q = queue.get(userId);
   if (!q)
@@ -1069,27 +1137,26 @@ function queueStatus(userId: string): MatchQueueStatus {
       waiting: 0,
       botFillAt: null,
     };
-  const same = [...queue.values()].filter((x) => x.format === q.format);
-  const oldest = Math.min(...same.map((x) => x.since));
-  return {
-    queued: true,
-    format: q.format,
-    since: q.since,
-    waiting: same.length,
-    botFillAt: same.length >= 2 ? oldest + MATCH_BOT_FILL_MS : null,
-  };
+  return { queued: true, ...q, ...queueCounts(q.format) };
 }
 function emitTo(userId: string, event: string, data: unknown) {
   for (const s of ns.sockets.values())
-    if (
-      s.data.user?.userId === userId &&
-      auth.resolveHash(s.data.sessionHash)
-    )
+    if (s.data.user?.userId === userId && auth.resolveHash(s.data.sessionHash))
       s.emit(event, data);
 }
 function queueChanged(format: MatchFormat) {
-  for (const [id, q] of queue)
-    if (q.format === format) emitTo(id, "match:status", queueStatus(id));
+  const counts = queueCounts(format);
+  if (!counts.waiting) return;
+  for (const socket of ns.sockets.values()) {
+    const entry = queue.get(socket.data.user.userId);
+    if (entry?.format !== format || !auth.resolveHash(socket.data.sessionHash))
+      continue;
+    socket.emit("match:status", {
+      queued: true,
+      ...entry,
+      ...counts,
+    } satisfies MatchQueueStatus);
+  }
 }
 function leaveQueue(userId: string) {
   const q = queue.get(userId);
@@ -1102,17 +1169,21 @@ route("get", "/match/queue", async (req, res) => {
   res.json({ data: queueStatus(user(req).userId) });
 });
 route("post", "/match/queue", async (req, res) => {
-  const u = user(req);
-  const { format } = parse(
-    z.object({ format: z.enum(["EAST_ONLY", "HANCHAN"]) }).strict(),
+  const { format, transfer } = parse(
+    z
+      .object({
+        format: z.enum(["EAST_ONLY", "HANCHAN"]),
+        transfer: transferSchema.optional(),
+      })
+      .strict(),
     req.body,
   );
   const data = await enqueue(async () => {
-    if (current(u.userId))
-      fail("ALREADY_IN_ROOM", "你还在一张牌桌上，请先回去或离开");
+    const u = user(req);
     if (maintenance()) fail("MAINTENANCE", "维护中，暂不开新桌", 503);
     const old = queue.get(u.userId);
     if (old?.format !== format) {
+      await releaseWaitingSeat(rooms.current(u.userId), u.userId, transfer);
       queue.delete(u.userId);
       if (old) queueChanged(old.format);
       queue.set(u.userId, { format, since: Date.now() });
@@ -1128,89 +1199,80 @@ route("delete", "/match/queue", async (req, res) => {
   res.json({ data: queueStatus(u.userId) });
 });
 async function matchmake(now = Date.now()) {
-  const online = new Set<string>();
-  for (const s of ns.sockets.values())
-    if (s.data.user?.userId && auth.resolveHash(s.data.sessionHash))
-      online.add(s.data.user.userId);
-  for (const [id, q] of [...queue])
-    if (!online.has(id) || current(id)) {
+  const online = new Map<string, Session>();
+  for (const socket of ns.sockets.values()) {
+    if (!queue.has(socket.data.user.userId)) continue;
+    // Profiles can change after the initial Socket.IO handshake.
+    const identity = auth.resolveHash(socket.data.sessionHash);
+    if (identity) online.set(identity.userId, identity);
+  }
+  const changed = new Set<MatchFormat>();
+  for (const [id, q] of queue)
+    if (!online.has(id) || rooms.current(id)) {
       queue.delete(id);
-      queueChanged(q.format);
+      changed.add(q.format);
     }
-  for (const format of ["EAST_ONLY", "HANCHAN"] as MatchFormat[]) {
-    const waiting = [...queue]
-      .filter(([, q]) => q.format === format)
-      .sort((a, b) => a[1].since - b[1].since);
-    while (
-      waiting.length >= 4 ||
-      (waiting.length >= 2 && now - waiting[0][1].since >= MATCH_BOT_FILL_MS)
-    ) {
-      if (maintenance()) return;
-      const group = waiting.splice(0, 4).map(([id]) => id);
-      await startMatched(group, format);
+  try {
+    for (const format of ["EAST_ONLY", "HANCHAN"] as const) {
+      // Switching format removes and re-inserts the entry, preserving FIFO order.
+      const waiting = [...queue].filter(([, q]) => q.format === format);
+      for (let i = 0; i < waiting.length; i += 4) {
+        const count = waiting.length - i;
+        if (
+          count < 2 ||
+          (count < 4 && now - waiting[i][1].since < MATCH_BOT_FILL_MS)
+        )
+          break;
+        if (maintenance()) return;
+        const group = waiting.slice(i, i + 4).map(([id]) => online.get(id)!);
+        await startMatched(group, format);
+        changed.add(format);
+      }
     }
+  } finally {
+    for (const format of changed) queueChanged(format);
   }
 }
-async function startMatched(userIds: string[], format: MatchFormat) {
+async function startMatched(group: Session[], format: MatchFormat) {
   const slots: Member[] = [];
-  for (const id of userIds) {
-    const identity = [...ns.sockets.values()].find(
-      (s) => s.data.user?.userId === id,
-    )?.data.user as Session | undefined;
+  for (const { userId, displayName } of group) {
     slots.push({
       memberId: uid(),
-      userId: id,
-      displayName: identity?.displayName ?? "牌友",
-      avatarId: await avatarFor(id),
+      userId,
+      displayName,
+      avatarId: await avatarFor(userId),
       participantKind: "HUMAN",
       ready: true,
-      connected: bindings.has(id),
+      connected: bindings.has(userId),
       botLevel: null,
     });
   }
-  while (slots.length < 4)
-    slots.push({
-      memberId: uid(),
-      userId: null,
-      displayName: ["松风", "竹影", "白露", "秋山"][slots.length],
-      participantKind: "BOT",
-      ready: true,
-      connected: true,
-      botLevel: "STANDARD",
-      botPolicyVersion: BOT_POLICY_VERSION,
-    });
+  while (slots.length < 4) slots.push(botMember(slots.length, "STANDARD"));
   const r = newRoom(
-    userIds[0],
+    group[0].userId,
     { format, rulesetId: RULESET, timePresetId: "standard-v1" },
     "PRIVATE",
     [...slots] as Room["slots"],
   );
-  for (let i = 3; i > 0; i--) {
-    const j = randomInt(i + 1);
-    [slots[i], slots[j]] = [slots[j], slots[i]];
+  const g = await startTable(r);
+  for (const { userId } of group) {
+    queue.delete(userId);
+    emitTo(userId, "match:found", { roomId: r.roomId, matchId: g.matchId });
   }
-  const g = createGame(
-    r.roomId,
-    slots as [Member, Member, Member, Member],
-    undefined,
-    Date.now(),
-    null,
-    format,
-  );
-  r.matchId = g.matchId;
-  r.status = "PLAYING";
-  await save(g, r);
-  for (const id of userIds) {
-    queue.delete(id);
-    emitTo(id, "match:found", { roomId: r.roomId, matchId: g.matchId });
-  }
-  queueChanged(format);
 }
+let matching = false;
 const matchTimer = setInterval(() => {
-  if (!queue.size) return;
-  enqueue(() => matchmake()).catch((e) =>
-    console.error(JSON.stringify({ event: "MATCH_ERROR", message: e.message })),
-  );
+  if (!queue.size || matching) return;
+  matching = true;
+  enqueue(() => matchmake())
+    .catch((e) =>
+      console.error(
+        JSON.stringify({ event: "MATCH_ERROR", message: e.message }),
+      ),
+    )
+    .finally(() => {
+      matching = false;
+    });
 }, 1000);
 matchTimer.unref();
 route("get", "/rooms/:roomId", async (req, res) => {
@@ -1280,16 +1342,8 @@ route("put", "/rooms/:roomId/slots/:slotId/bot", async (req, res) =>
     );
     if (r.slots[slot]?.participantKind === "HUMAN")
       fail("SLOT_OCCUPIED", "这个座位已有人");
-    r.slots[slot] = {
-      memberId: uid(),
-      userId: null,
-      displayName: ["松风", "竹影", "白露", "秋山"][slot],
-      participantKind: "BOT",
-      ready: true,
-      connected: true,
-      botLevel: req.body.botLevel,
-      botPolicyVersion: BOT_POLICY_VERSION,
-    };
+    if (r.slots[slot]?.botLevel === req.body.botLevel) return r;
+    r.slots[slot] = botMember(slot, req.body.botLevel);
     clearPreparation(r);
     roomChanged(r);
     await save(null, r);
@@ -1309,6 +1363,42 @@ route("delete", "/rooms/:roomId/slots/:slotId/bot", async (req, res) =>
     return r;
   }),
 );
+route("put", "/rooms/:roomId/bots", async (req, res) =>
+  mutation(req, res, async (u) => {
+    const { levels } = parse(
+      z
+        .object({
+          levels: z.array(z.enum(BOT_LEVELS)).length(4),
+          expectedRoomVersion: z.number().int(),
+          lobbyGeneration: z.number().int().positive(),
+        })
+        .strict(),
+      req.body,
+    );
+    const r = waiting(req, u, true);
+    if (!r.slots.includes(null)) return r;
+    for (const s of SEATS) r.slots[s] ??= botMember(s, levels[s]);
+    clearPreparation(r);
+    roomChanged(r);
+    await save(null, r);
+    return r;
+  }),
+);
+async function startTable(r: Room) {
+  const g = createGame(
+    r.roomId,
+    startingSeats(r),
+    undefined,
+    Date.now(),
+    null,
+    r.config.format,
+  );
+  r.matchId = g.matchId;
+  r.status = "PLAYING";
+  roomChanged(r);
+  await save(g, r);
+  return g;
+}
 route("post", "/rooms/:roomId/start", async (req, res) =>
   mutation(req, res, async (u) => {
     parse(
@@ -1329,31 +1419,7 @@ route("post", "/rooms/:roomId/start", async (req, res) =>
       fail("ROOM_VERSION_CONFLICT", "房间已更新");
     if (r.status !== "WAITING" || r.slots.some((m) => !m || !m.ready))
       fail("ROOM_NOT_READY", "四个座位坐满、众人准备后才能开局");
-    const members = structuredClone(r.slots) as [
-      Member,
-      Member,
-      Member,
-      Member,
-    ];
-    for (const member of members)
-      if (member.participantKind === "BOT")
-        member.botPolicyVersion = BOT_POLICY_VERSION;
-    for (let i = 3; i > 0; i--) {
-      const j = randomInt(i + 1);
-      [members[i], members[j]] = [members[j], members[i]];
-    }
-    const g = createGame(
-      r.roomId,
-      members,
-      undefined,
-      Date.now(),
-      null,
-      r.config.format,
-    );
-    r.matchId = g.matchId;
-    r.status = "PLAYING";
-    roomChanged(r);
-    await save(g, r);
+    const g = await startTable(r);
     return { matchId: g.matchId };
   }),
 );
@@ -1361,6 +1427,15 @@ route("post", "/rooms/:roomId/leave", async (req, res) =>
   mutation(req, res, async (u) => {
     const r = roomFor(String(req.params.roomId), u.userId);
     generation(r, req.body?.lobbyGeneration);
+    // An old waiting-room click must never turn into an in-game handover.
+    if (req.body?.waitingMemberId !== undefined) {
+      const memberId = parse(id, req.body.waitingMemberId);
+      if (
+        r.status !== "WAITING" ||
+        !r.slots.some((m) => m?.userId === u.userId && m.memberId === memberId)
+      )
+        fail("LOBBY_GENERATION_CONFLICT", "这桌已有变化，请回桌查看");
+    }
     if (r.status === "PLAYING") {
       const { g, s } = await gameFor(r.matchId!, u.userId);
       g.players[s].desiredControl = "AI";
@@ -1372,13 +1447,6 @@ route("post", "/rooms/:roomId/leave", async (req, res) =>
     if (r.status === "WAITING") {
       removeMember(r, u.userId);
       roomChanged(r);
-      // End the departing member's subscription in the same commit's effects.
-      staged!.effects.push(() => {
-        for (const connection of ns.sockets.values()) {
-          if (connection.data.user?.userId === u.userId)
-            void connection.leave(`room:${r.roomId}`);
-        }
-      });
       await save(null, r);
     }
     return { left: true };
@@ -1395,11 +1463,12 @@ route("get", "/matches/:matchId/requests/:requestId", async (req, res) => {
   res.json({ data: x!.receipt });
 });
 route("get", "/matches/:matchId/replay", async (req, res) => {
-  const { g } = await gameFor(String(req.params.matchId), user(req).userId);
+  const { g, s } = await gameFor(String(req.params.matchId), user(req).userId);
   if (g.status !== "FINISHED")
     fail("REPLAY_NOT_AVAILABLE", "打完一整场后才能看牌谱", 403);
   res.json({
     data: {
+      viewerSeat: s,
       replayVersion: g.protocolVersion === "1.0" ? "1.0" : "2.0",
       protocolVersion: g.protocolVersion,
       rulesetId: RULESET,
@@ -1456,6 +1525,7 @@ route("put", "/rooms/:roomId/config", async (req, res) =>
       req.body,
     );
     const r = waiting(req, u, true);
+    if (r.config.format === body.format) return r;
     r.config.format = body.format;
     clearPreparation(r);
     roomChanged(r);
@@ -1476,7 +1546,8 @@ route("post", "/rooms/:roomId/rematch", async (req, res) =>
     );
     const r = roomFor(String(req.params.roomId), u.userId);
     generation(r, req.body.lobbyGeneration);
-    if (r.hostUserId !== u.userId) fail("FORBIDDEN", "只有房主可以再开一场", 403);
+    if (r.hostUserId !== u.userId)
+      fail("FORBIDDEN", "只有房主可以再开一场", 403);
     if (r.roomVersion !== req.body.expectedRoomVersion)
       fail("ROOM_VERSION_CONFLICT", "房间已更新");
     if (
@@ -1486,7 +1557,7 @@ route("post", "/rooms/:roomId/rematch", async (req, res) =>
       fail("REMATCH_NOT_AVAILABLE", "请稍候，结算还在展示");
     for (const m of r.slots)
       if (m?.userId) {
-        const active = current(m.userId);
+        const active = rooms.current(m.userId);
         if (active && active.roomId !== r.roomId)
           fail(
             "ALREADY_IN_ROOM",
@@ -1586,7 +1657,11 @@ route("put", "/matches/:matchId/replay-position", async (req, res) =>
     );
     const { g } = await gameFor(String(req.params.matchId), u.userId);
     if (g.status !== "FINISHED" || g.events[p.eventIndex]?.handId !== p.handId)
-      fail("REPLAY_POSITION_INVALID", "上次看到的地方找不到了，请从局首看起", 400);
+      fail(
+        "REPLAY_POSITION_INVALID",
+        "上次看到的地方找不到了，请从局首看起",
+        400,
+      );
     const data = { ...p, updatedAt: Date.now() };
     staged!.writes.push({
       kind: "replay_position",
@@ -1757,7 +1832,7 @@ ns.on("connection", (socket) => {
           bindingId: uid(),
           sessionHash: u.tokenHash,
         };
-        const r = current(u.userId);
+        const r = rooms.current(u.userId);
         if (r) {
           const updated = structuredClone(r);
           updated.slots.find((m) => m?.userId === u.userId)!.connected = true;
@@ -1781,14 +1856,23 @@ ns.on("connection", (socket) => {
         return { bindingId: binding.bindingId };
       }),
   );
-  on(socket, "lobby:watch", z.object({ watch: z.boolean() }).strict(), async (p) => {
-    socket.data.watchingLobby = p.watch;
-    return p.watch ? publicLobby() : null;
-  });
+  on(
+    socket,
+    "lobby:watch",
+    z.object({ watch: z.boolean() }).strict(),
+    async (p) => {
+      socket.data.watchingLobby = p.watch;
+      return p.watch ? publicLobby() : null;
+    },
+  );
   on(socket, "room:watch", z.object({ roomId: id }).strict(), async (p) =>
     enqueue(async () => {
       const r = roomFor(p.roomId, u.userId);
-      await socket.join(`room:${r.roomId}`);
+      const topic = `room:${r.roomId}`;
+      for (const room of socket.rooms)
+        if (room.startsWith("room:") && room !== topic)
+          await socket.leave(room);
+      await socket.join(topic);
       socket.emit("room:view", r);
       return r;
     }),
@@ -1809,7 +1893,7 @@ ns.on("connection", (socket) => {
         ensureBinding(socket, p.bindingId);
         const { g, s } = await gameFor(p.matchId, u.userId);
         subscriptions.set(socket.id, g.matchId);
-        const frame = frames(g)[s];
+        const frame = frameFor(g, s);
         frame.syncId = requestId;
         socket.emit("game:view", frame);
         return { attached: true };
@@ -1825,7 +1909,7 @@ ns.on("connection", (socket) => {
         const { g, s } = await gameFor(p.matchId, u.userId);
         if (subscriptions.get(socket.id) !== p.matchId)
           fail("FORBIDDEN", "请先连上牌桌", 403);
-        const f = frames(g)[s];
+        const f = frameFor(g, s);
         f.syncId = p.syncId;
         socket.emit("game:view", f);
         return { synced: true };
@@ -1867,8 +1951,7 @@ ns.on("connection", (socket) => {
             fail("REQUEST_ID_CONFLICT", errors.REQUEST_ID_CONFLICT);
           return prior.data;
         }
-        if (g.status !== "RUNNING")
-          fail("MATCH_NOT_RUNNING", "这场已经打完了");
+        if (g.status !== "RUNNING") fail("MATCH_NOT_RUNNING", "这场已经打完了");
         g.players[s].desiredControl = p.mode;
         log(g, "CONTROL_CHANGED", { seat: s, mode: p.mode });
         if (p.mode === "AI") handOverToAi(g, s);
@@ -1896,7 +1979,7 @@ ns.on("connection", (socket) => {
       if (b?.socketId !== socket.id) return;
       bindings.delete(u.userId);
       subscriptions.delete(socket.id);
-      const r = current(u.userId);
+      const r = rooms.current(u.userId);
       if (!r) return;
       const changed = structuredClone(r);
       changed.slots.find((m) => m?.userId === u.userId)!.connected = false;
@@ -1982,36 +2065,46 @@ async function actionTransaction(
   }
   return receipt;
 }
+// One outstanding job per deadline, even if storage takes longer than a tick.
+// On failure the next tick will retry against the latest committed snapshot.
+const scheduled = new Set<string>();
+function scheduleOnce(key: string, work: () => Promise<void>) {
+  if (scheduled.has(key)) return;
+  scheduled.add(key);
+  void enqueue(work)
+    .catch(() => {}) // enqueue already logged the transaction failure
+    .finally(() => scheduled.delete(key));
+}
 const interval = setInterval(
   () => {
-    for (const r of rooms.values())
-      if (
-        r.status === "WAITING" &&
-        r.isRematchLobby &&
-        Object.keys(r.offlineSince).length
-      )
-        enqueue(async () => {
-          const latest = structuredClone(rooms.get(r.roomId)!);
-          if (expireOffline(latest)) {
-            roomChanged(latest);
-            await save(null, latest);
-          }
-        }).catch(() => {});
+    for (const roomId of rooms.expiredRematches(Date.now())) {
+      scheduleOnce("room:" + roomId, async () => {
+        const latest = structuredClone(rooms.get(roomId));
+        if (!latest || !expireOffline(latest)) return;
+        roomChanged(latest);
+        await save(null, latest);
+      });
+    }
     for (const original of games.values()) {
       if (
         original.phase === "HAND_RESULT" &&
         original.resultDisplayUntil !== null &&
         original.resultDisplayUntil <= Date.now()
       ) {
-        enqueue(async () => {
+        scheduleOnce("result:" + original.handId, async () => {
           const live = games.get(original.matchId);
-          if (!live) return;
-          const g = structuredClone(live);
-          if (g.phase !== "HAND_RESULT" || g.resultDisplayUntil! > Date.now())
+          if (
+            !live ||
+            live.handId !== original.handId ||
+            live.phase !== "HAND_RESULT" ||
+            live.resultDisplayUntil === null ||
+            live.resultDisplayUntil > Date.now()
+          )
             return;
+          const g = draftGame(live);
           advanceResult(g);
           await save(g, null);
-        }).catch(() => {});
+        });
         continue;
       }
       if (original.status !== "RUNNING" || !original.window) continue;
@@ -2022,27 +2115,17 @@ const interval = setInterval(
           performance.now() >=
           (clocks.get(original.window.windowId) ?? Infinity)
         )
-          enqueue(async () => {
+          scheduleOnce("timeout:" + d.decisionId, async () => {
             const live = games.get(original.matchId);
-            if (!live) return;
-            const g = structuredClone(live);
             if (
-              g.decisions[s]?.decisionId !== d.decisionId ||
-              g.decisions[s]?.choice
+              !live ||
+              live.decisions[s]?.decisionId !== d.decisionId ||
+              live.decisions[s]?.choice
             )
               return;
-            const decision = g.decisions[s]!;
-            const p = g.players[s];
-            const fallback =
-              g.phase === "SELF_ACTION"
-                ? (decision.options.find(
-                    (o) => o.type === "DISCARD" && o.tile === p.drawn,
-                  ) ??
-                  decision.options
-                    .filter((o) => o.type === "DISCARD")
-                    .sort((a, b) => a.tile! - b.tile!)[0])
-                : decision.options.find((o) => o.type === "PASS");
-            if (!fallback) throw Error("NO_TIMEOUT_OPTION");
+            const g = draftGame(live);
+            const fallback = timeoutOption(g, s);
+            if (!fallback) return;
             await actionTransaction(
               g,
               s,
@@ -2061,7 +2144,7 @@ const interval = setInterval(
               performance.now(),
               true,
             );
-          }).catch(() => {});
+          });
         else if (d.owner === "AI" && !botPending.has(d.decisionId)) {
           botPending.add(d.decisionId);
           const input = project(original, s);
@@ -2069,10 +2152,7 @@ const interval = setInterval(
           bots
             .choose(input)
             .then(async (optionId) => {
-              measure(
-                BOT_LEVEL_METRICS[botLevelOf(input)],
-                started,
-              );
+              measure(BOT_LEVEL_METRICS[botLevelOf(input)], started);
               if (!optionId) return;
               const computeMs = performance.now() - started;
               if (computeMs > 500)
@@ -2096,20 +2176,21 @@ const interval = setInterval(
               return enqueue(async () => {
                 if (closing) return;
                 const live = games.get(original.matchId);
-                if (!live) return;
-                const g = structuredClone(live);
                 if (
-                  g.status !== "RUNNING" ||
-                  g.decisions[s]?.decisionId !== d.decisionId ||
-                  g.decisions[s]?.choice ||
-                  g.serverEpoch !== original.serverEpoch
+                  !live ||
+                  live.status !== "RUNNING" ||
+                  live.decisions[s]?.decisionId !== d.decisionId ||
+                  live.decisions[s]?.owner !== "AI" ||
+                  live.decisions[s]?.choice ||
+                  live.serverEpoch !== original.serverEpoch
                 )
                   return;
                 if (
                   performance.now() >=
-                  (clocks.get(g.window!.windowId) ?? -Infinity)
+                  (clocks.get(live.window!.windowId) ?? -Infinity)
                 )
                   return;
+                const g = draftGame(live);
                 const payload: Action = {
                   matchId: g.matchId,
                   handId: g.handId,
@@ -2173,18 +2254,50 @@ if (
   throw Error(
     "Production requires SESSION_SECRET (32+ chars) and PUBLIC_ORIGIN",
   );
+app.use("/api", (_req, res) => {
+  res.status(404).json({
+    error: { code: "NOT_FOUND", message: "找不到这个接口", retryable: false },
+  });
+});
 const staticDirectory = process.env.STATIC_DIR ?? resolve(root, "dist");
 if (existsSync(resolve(staticDirectory, "index.html"))) {
-  app.use(express.static(staticDirectory, { index: false, maxAge: "1h" }));
+  // Vite fingerprints its generated assets. A missing old chunk must never
+  // receive the HTML application shell with a successful JavaScript status.
+  app.use(
+    "/assets",
+    express.static(resolve(staticDirectory, "assets"), {
+      index: false,
+      maxAge: "1y",
+      immutable: true,
+    }),
+    (_req, res) => res.status(404).set("Cache-Control", "no-store").end(),
+  );
+  app.use(
+    express.static(staticDirectory, {
+      index: false,
+      maxAge: "1h",
+      setHeaders(res, path) {
+        if (path.endsWith(".html")) res.setHeader("Cache-Control", "no-cache");
+      },
+    }),
+  );
   app.get("/{*path}", (_req, res) =>
-    res.sendFile(resolve(staticDirectory, "index.html")),
+    res
+      .set("Cache-Control", "no-cache")
+      .sendFile(resolve(staticDirectory, "index.html")),
   );
 }
 app.use((err: unknown, _req: Request, res: Response, _next: unknown) =>
-  res.status((err as any)?.type==='entity.too.large'?413:400).json({
+  res.status((err as any)?.type === "entity.too.large" ? 413 : 400).json({
     error: {
-      code: (err as any)?.type==='entity.too.large'?"PAYLOAD_TOO_LARGE":"INVALID_PAYLOAD",
-      message: (err as any)?.type==='entity.too.large'?"上传内容超过大小限制":"请求无法解析",
+      code:
+        (err as any)?.type === "entity.too.large"
+          ? "PAYLOAD_TOO_LARGE"
+          : "INVALID_PAYLOAD",
+      message:
+        (err as any)?.type === "entity.too.large"
+          ? "上传内容超过大小限制"
+          : "请求无法解析",
       retryable: false,
     },
   }),
@@ -2194,18 +2307,22 @@ const port = Number(process.env.PORT ?? 3000),
 http.listen(port, host, () =>
   console.log(`Mahjong server http://${host}:${port}`),
 );
-let closing = false;
 async function shutdown() {
   if (closing) return;
   closing = true;
   clearInterval(interval);
   clearInterval(cleanup);
   clearInterval(authExpiry);
+  clearInterval(matchTimer);
+  clearInterval(socialTimer);
+  clearInterval(socialCleanup);
+  if (publicTimer) clearTimeout(publicTimer);
+  await new Promise<void>((done) => io.close(() => done()));
+  // Socket disconnects can enqueue final presence updates during io.close().
   await tail;
-  flushMetrics();
   await mailQueue.close();
   await bots.close();
-  await new Promise<void>((done) => io.close(() => done()));
+  flushMetrics();
   await store.close();
   process.exit(0);
 }

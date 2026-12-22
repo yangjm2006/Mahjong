@@ -1,12 +1,15 @@
-import React, { useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { api, createMutationClient } from "./api";
 import { Avatar } from "./Avatar";
 import { AvatarUpload } from "./avatar-upload";
+import { shareText } from "./share";
+import { UPLOADED_AVATAR_PATTERN } from "../../shared/avatars";
 import {
-  uploadedAvatarSchema,
-  type SocialProfile,
-  type SocialCapabilities,
-} from "../../shared/social";
+  nicknameInfo,
+  NICKNAME_INPUT_LIMIT,
+  NICKNAME_LIMIT,
+} from "../../shared/nickname";
+import type { SocialProfile, SocialCapabilities } from "../../shared/social";
 const DAY = 86_400_000;
 export function AccountTools({
   userId,
@@ -29,20 +32,32 @@ export function AccountTools({
     [message, setMessage] = useState(""),
     [clockSkew, setClockSkew] = useState(0);
   const flowId = useRef(crypto.randomUUID());
-  const live = useRef(true),
-    pending = useRef(new Map<string, { body: string; id: string }>());
+  const live = useRef(true);
+  const loading = useRef<AbortController | null>(null);
+  const [call] = useState(createMutationClient);
   useEffect(() => {
     live.current = true;
     void load();
     return () => {
       live.current = false;
+      loading.current?.abort();
     };
   }, [userId]);
   /** `reset` drops unsaved edits; an avatar upload keeps a half-typed name. */
   async function load(reset = true) {
+    loading.current?.abort();
+    const controller = new AbortController();
+    loading.current = controller;
+    const { signal } = controller;
     try {
-      const p = await api<SocialProfile>("/profile");
-      if (!live.current) return;
+      const p = await api<SocialProfile>(
+        "/profile",
+        "GET",
+        undefined,
+        {},
+        { signal },
+      );
+      if (!live.current || signal.aborted) return;
       setProfile(p);
       setClockSkew(Date.now() - p.serverTime);
       if (reset) {
@@ -50,7 +65,9 @@ export function AccountTools({
         setAvatar(p.avatarId);
       }
     } catch (e) {
-      if (live.current) setError((e as Error).message);
+      if (live.current && !signal.aborted) setError((e as Error).message);
+    } finally {
+      if (loading.current === controller) loading.current = null;
     }
   }
   function openEditor() {
@@ -61,8 +78,10 @@ export function AccountTools({
     setMessage("");
     setUploading(false);
     setEditing(true);
-    void load();
+    // Editing starts from the displayed version. A background reload here
+    // could overwrite the first keystrokes. Save checks profileVersion.
   }
+  const nickname = nicknameInfo(name);
   const renameUntil =
       profile?.lastNicknameChangedAt == null
         ? 0
@@ -76,7 +95,8 @@ export function AccountTools({
     }),
     changed =
       !!profile &&
-      (name.trim() !== profile.displayName || avatar !== profile.avatarId);
+      !nickname.error &&
+      (nickname.value !== profile.displayName || avatar !== profile.avatarId);
   async function run(fn: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -91,20 +111,6 @@ export function AccountTools({
       }
     } finally {
       if (live.current) setBusy(false);
-    }
-  }
-  async function call(path: string, body: any, method = "POST") {
-    const serialized = JSON.stringify(body),
-      old = pending.current.get(path),
-      id = old?.body === serialized ? old.id : crypto.randomUUID();
-    pending.current.set(path, { body: serialized, id });
-    try {
-      const r = await api(path, method, body, { "Idempotency-Key": id });
-      pending.current.delete(path);
-      return r;
-    } catch (e) {
-      if ((e as any).code) pending.current.delete(path);
-      throw e;
     }
   }
   return (
@@ -127,8 +133,12 @@ export function AccountTools({
                   className="text-button"
                   onClick={() =>
                     run(async () => {
-                      await navigator.clipboard.writeText(String(profile.uid));
-                      setMessage("UID 已复制，发给朋友就能加你");
+                      const result = await shareText(String(profile.uid));
+                      setMessage(
+                        result === "copied"
+                          ? "UID 已复制，发给朋友就能加你"
+                          : "请选中下方的 UID 手动复制",
+                      );
                     })
                   }
                 >
@@ -180,7 +190,7 @@ export function AccountTools({
                   await call(
                     "/profile",
                     {
-                      displayName: name,
+                      displayName: nickname.value,
                       avatarId: avatar,
                       expectedProfileVersion: profile.profileVersion,
                     },
@@ -198,21 +208,24 @@ export function AccountTools({
                 名字
                 <input
                   value={name}
-                  maxLength={32}
-                  disabled={renameLocked}
+                  maxLength={NICKNAME_INPUT_LIMIT}
+                  aria-invalid={!!nickname.error}
+                  disabled={renameLocked || busy}
                   onChange={(e) => setName(e.target.value)}
                   autoComplete="nickname"
                 />
               </label>
-              <p className="muted">
-                {renameLocked
-                  ? `名字每 24 小时可改一次，${renameAt} 之后可以再改。`
-                  : `${[...name.trim()].length}/16 字。名字每 24 小时可改一次。`}
+              <p className={nickname.error ? "account-error" : "muted"}>
+                {nickname.error ||
+                  (renameLocked
+                    ? `名字每 24 小时可改一次，${renameAt} 之后可以再改。`
+                    : `${nickname.length}/${NICKNAME_LIMIT} 字。名字每 24 小时可改一次。`)}
               </p>
               <div className="avatar-grid" role="group" aria-label="选一个头像">
                 <button
                   type="button"
                   className="avatar-add"
+                  disabled={busy}
                   onClick={() => {
                     setMessage("");
                     setUploading(true);
@@ -222,7 +235,7 @@ export function AccountTools({
                   <span>上传照片</span>
                 </button>
                 {[
-                  ...(uploadedAvatarSchema.safeParse(profile.avatarId).success
+                  ...(UPLOADED_AVATAR_PATTERN.test(profile.avatarId)
                     ? [{ id: profile.avatarId, name: "我的照片" }]
                     : []),
                   ...profile.avatars,
@@ -230,6 +243,7 @@ export function AccountTools({
                   <button
                     type="button"
                     key={a.id}
+                    disabled={busy}
                     className={avatar === a.id ? "selected" : ""}
                     aria-pressed={avatar === a.id}
                     onClick={() => setAvatar(a.id)}

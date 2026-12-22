@@ -380,6 +380,19 @@ test("RON and robbing-kan never auto-PASS; explicit refusal needs a cancellable 
     assert.equal(h.sent[0].payload.optionId, "pass");
   }
 });
+test("identical pon copies share one button but keeping the red five is a separate choice", () => {
+  const f = response();
+  f.state.self.decision!.options.push(
+    { optionId: "also-red", type: "PON", consumedTiles: [18, 16] },
+    { optionId: "keep-red", type: "PON", consumedTiles: [17, 18] },
+  );
+  const h = setup(f);
+  h.a.open(["PON"]);
+  assert.deepEqual(h.a.modal?.options.map((o) => o.optionId), ["pon", "keep-red"]);
+  h.a.move("ArrowRight");
+  h.a.confirm();
+  assert.equal(h.sent[0].payload.optionId, "keep-red");
+});
 test("closing no-call restores calls and it never hides self kan", () => {
   const h = setup(response(true));
   h.a.setAutomatic("noCall", true);

@@ -1,7 +1,8 @@
 import { AccountTools } from "./account-tools";
 import type { SocialCapabilities } from "../../shared/social";
 import React, { useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { createMutationClient } from "./api";
+import { nicknameInfo, NICKNAME_INPUT_LIMIT } from "../../shared/nickname";
 import { AuthClock } from "./auth-clock";
 import { tierName } from "../../shared/rating";
 import type { CurrentUser, AuthCapabilities } from "../../shared/types";
@@ -64,34 +65,25 @@ export function AccountPanel({
     [confirmGuestLogout, setConfirmGuestLogout] = useState(false),
     [existingAccount, setExistingAccount] = useState(false),
     [flowId] = useState(() => crypto.randomUUID());
-  const pending = useRef(new Map<string, { body: string; id: string }>());
+  const [mutate] = useState(createMutationClient);
   const clock = useRef(new AuthClock());
+  const nickname = nicknameInfo(name);
   useEffect(() => {
     if (page !== "register" && page !== "reset") return;
     const timer = setInterval(() => setNow(clock.current.now()), 1000);
     return () => clearInterval(timer);
   }, [page]);
-  async function call<T = any>(
+  async function call<T = unknown>(
     path: string,
     body: Record<string, unknown>,
   ): Promise<T> {
-    const payload = { ...body, flowId },
-      serialized = JSON.stringify(payload),
-      old = pending.current.get(path),
-      id = old?.body === serialized ? old.id : crypto.randomUUID();
-    pending.current.set(path, { body: serialized, id });
-    try {
-      const result = await api<T>("/auth/" + path, "POST", payload, {
-        "Idempotency-Key": id,
-      });
-      clock.current.sync((result as { serverTime?: number }).serverTime);
-      setNow(clock.current.now());
-      pending.current.delete(path);
-      return result;
-    } catch (e) {
-      if ((e as any).code) pending.current.delete(path);
-      throw e;
-    }
+    const result = await mutate<T & { serverTime?: number }>("/auth/" + path, {
+      ...body,
+      flowId,
+    });
+    clock.current.sync(result.serverTime);
+    setNow(clock.current.now());
+    return result;
   }
   async function run(fn: () => Promise<void>) {
     if (busy) return;
@@ -116,7 +108,12 @@ export function AccountPanel({
     remaining = Math.max(0, Math.ceil((expiresAt - now) / 1000));
   async function send() {
     await run(async () => {
-      const result = await call(prefix + "/code", { email });
+      const result = await call<{
+        challengeId: string;
+        expiresAt: number;
+        resendAt: number;
+        message: string;
+      }>(prefix + "/code", { email });
       setChallengeId(result.challengeId);
       setExpiresAt(result.expiresAt);
       setResendAt(result.resendAt);
@@ -128,7 +125,13 @@ export function AccountPanel({
   }
   async function verify() {
     await run(async () => {
-      const result = await call(prefix + "/verify", { challengeId, code });
+      const result = await call<{
+        alreadyRegistered?: boolean;
+        completed?: boolean;
+        message: string;
+        grant: string;
+        expiresAt: number;
+      }>(prefix + "/verify", { challengeId, code });
       setCode("");
       if (result.alreadyRegistered) {
         setExistingAccount(true);
@@ -155,11 +158,14 @@ export function AccountPanel({
   async function complete() {
     await run(async () => {
       passwordsValid();
-      const result = await call(prefix + "/complete", {
-        grant,
-        password,
-        confirmation,
-      });
+      const result = await call<{ loginRequired?: boolean }>(
+        prefix + "/complete",
+        {
+          grant,
+          password,
+          confirmation,
+        },
+      );
       setGrant("");
       setPassword("");
       setConfirmation("");
@@ -242,7 +248,10 @@ export function AccountPanel({
     change: "修改密码",
   }[page];
   return (
-    <main hidden={hidden} className={`account-page${shown !== "profile" ? " wide" : ""}`}>
+    <main
+      hidden={hidden}
+      className={`account-page${shown !== "profile" ? " wide" : ""}`}
+    >
       <button className="text-button" onClick={onCancel}>
         返回
       </button>
@@ -361,7 +370,9 @@ export function AccountPanel({
                   </button>
                 ) : (
                   <div className="account-notice">
-                    <p>游客一退出，脚印和战绩都会被雪盖住，找不回来。不如先注册？</p>
+                    <p>
+                      游客一退出，脚印和战绩都会被雪盖住，找不回来。不如先注册？
+                    </p>
                     <button
                       className="secondary"
                       disabled={busy || locked}
@@ -512,8 +523,8 @@ export function AccountPanel({
               onSubmit={(e) => {
                 e.preventDefault();
                 run(async () => {
-                  await api("/sessions/guest", "POST", {
-                    displayName: name.trim(),
+                  await mutate("/sessions/guest", {
+                    displayName: nickname.value,
                   });
                   await onIdentity("changed");
                 });
@@ -526,11 +537,15 @@ export function AccountPanel({
                   autoComplete="nickname"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  maxLength={16}
+                  maxLength={NICKNAME_INPUT_LIMIT}
+                  aria-invalid={!!name && !!nickname.error}
                   required
                 />
               </label>
-              <button className="primary" disabled={busy || !name.trim()}>
+              {name && nickname.error && (
+                <small role="alert">{nickname.error}</small>
+              )}
+              <button className="primary" disabled={busy || !!nickname.error}>
                 入座
               </button>
             </form>

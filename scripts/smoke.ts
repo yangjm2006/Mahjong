@@ -1,9 +1,11 @@
 import { io, type Socket } from "socket.io-client";
 import { setTimeout as delay } from "node:timers/promises";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { chooseBot } from "../backend/src/bot.ts";
 import type { Frame, Room, Action } from "../shared/types.ts";
 const origin = process.argv[2] ?? "http://127.0.0.1:3000";
+const reportDir = process.env.REPORT_DIR ?? "reports";
 const paceOnly = process.argv.includes("--pace-only");
 const paceCheck = paceOnly || process.argv.includes("--pace-check");
 const maxDuration = Number(process.env.SMOKE_MAX_MS ?? 1800000);
@@ -159,9 +161,9 @@ try {
       });
       pacingReleased = true;
       if (paceOnly) {
-        mkdirSync("reports", { recursive: true });
+        mkdirSync(reportDir, { recursive: true });
         writeFileSync(
-          "reports/public-pace.json",
+          join(reportDir, "public-pace.json"),
           JSON.stringify(
             {
               origin,
@@ -208,11 +210,9 @@ try {
     const points = clients[0].frame!.state.matchResult!.finalPoints;
     if (points.reduce((a, b) => a + b, 0) !== 100000)
       throw Error("Point conservation failed");
-    mkdirSync("reports", { recursive: true });
+    mkdirSync(reportDir, { recursive: true });
     writeFileSync(
-      paceCheck
-        ? "reports/public-smoke-pacing.json"
-        : "reports/public-smoke.json",
+      join(reportDir, paceCheck ? "public-smoke-pacing.json" : "public-smoke.json"),
       JSON.stringify(
         {
           origin,

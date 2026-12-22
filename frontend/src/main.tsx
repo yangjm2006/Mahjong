@@ -1,10 +1,16 @@
 import { readLocalPreference, writeLocalPreference } from "./table-preferences";
-import { formatName } from "./match-labels";
 import { useSocial } from "./use-social";
 import { Avatar } from "./Avatar";
-import { TailBadge } from "./rating-view";
-import { MatchPanel, PublicTables } from "./public-lobby";
-import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Lounge, useLoungeFields } from "./Lounge";
+import { WaitingRoom } from "./WaitingRoom";
+import React, {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { io, type Socket } from "socket.io-client";
 import {
@@ -19,13 +25,13 @@ import {
   type MatchFound,
   type MatchQueueStatus,
   type PublicLobby,
-  BOT_LEVELS,
-  botLevelLabel,
+  type SeatTransfer,
 } from "../../shared/types";
 import "./style.css";
-import { api } from "./api";
+import "./waiting-room.css";
+import { api, createMutationClient } from "./api";
+import { createReplayBookmarks } from "./replay-bookmarks";
 import type { AccountPage, ProfileSection } from "./account";
-import { Tile } from "./Tile";
 import { loadSounds, playSound } from "./sounds";
 import { SoundToggles } from "./sound-toggles";
 const Game = lazy(() => import("./Game").then((m) => ({ default: m.Game })));
@@ -78,7 +84,13 @@ class PageBoundary extends React.Component<
     );
   }
 }
-function LeaveTableDialog({ decide }: { decide: (leave: boolean) => void }) {
+type TransferPrompt = SeatTransfer & {
+  destination: "table" | "queue";
+  decide: (leave: boolean) => void;
+};
+
+function LeaveTableDialog({ decide, destination }: TransferPrompt) {
+  const queue = destination === "queue";
   const dialog = useRef<HTMLDialogElement>(null);
   const stay = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -104,7 +116,9 @@ function LeaveTableDialog({ decide }: { decide: (leave: boolean) => void }) {
       <section className="modal leave-prompt">
         <h2 id="leave-prompt-title">离开现在这桌？</h2>
         <p id="leave-prompt-detail" className="modal-sub">
-          离开后，其他人就能坐这个位子。再回来时需要重新入座。
+          {queue
+            ? "进入匹配队列后就会让出原座位。之后取消匹配，也不会自动回到这桌。"
+            : "换桌成功后，原来的座位会让给其他人。没换成就保留原座位。"}
         </p>
         <div className="leave-prompt-actions">
           <button
@@ -115,7 +129,7 @@ function LeaveTableDialog({ decide }: { decide: (leave: boolean) => void }) {
             留在这桌
           </button>
           <button className="primary" onClick={() => decide(true)}>
-            离开，去新的一桌
+            {queue ? "离开并开始匹配" : "离开，去新的一桌"}
           </button>
         </div>
       </section>
@@ -124,13 +138,13 @@ function LeaveTableDialog({ decide }: { decide: (leave: boolean) => void }) {
 }
 
 function App() {
+  const fields = useLoungeFields();
   const [me, setMe] = useState<Me | null>(null),
     [boot, setBoot] = useState(true),
     [bootError, setBootError] = useState(""),
     [bootAttempt, setBootAttempt] = useState(0),
-    [name, setName] = useState(""),
-    [code, setCode] = useState(
-      new URLSearchParams(location.search).get("invite") ?? "",
+    [serverTimeOrigin, setServerTimeOrigin] = useState(
+      () => Date.now() - performance.now(),
     ),
     [room, setRoom] = useState<Room | null>(null),
     [frame, setFrame] = useState<Frame | null>(null),
@@ -141,6 +155,9 @@ function App() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [network, setNetwork] = useState(false),
+    [connectionIssue, setConnectionIssue] = useState<
+      "offline" | "update" | null
+    >(null),
     [controlReady, setControlReady] = useState(false),
     [claimError, setClaimError] = useState(""),
     [takeover, setTakeover] = useState(false),
@@ -154,7 +171,6 @@ function App() {
       const id = new URLSearchParams(location.search).get("replay");
       return id ? { id } : null;
     }),
-    [inviteLevels, setInviteLevels] = useState<Record<number, BotLevel>>({}),
     [capabilities, setCapabilities] = useState<{
       formats: ("EAST_ONLY" | "HANCHAN")[];
       botLevels: BotLevel[];
@@ -174,9 +190,7 @@ function App() {
     [authPaused, setAuthPaused] = useState(false),
     [lobby, setLobby] = useState<PublicLobby | null>(null),
     [matching, setMatching] = useState<MatchQueueStatus | null>(null),
-    [leavePrompt, setLeavePrompt] = useState<((ok: boolean) => void) | null>(
-      null,
-    );
+    [leavePrompt, setLeavePrompt] = useState<TransferPrompt | null>(null);
   const social = useSocial(
     me?.identityKind === "ACCOUNT" && !authPaused
       ? me.userId + ":" + sessionEpoch
@@ -194,17 +208,45 @@ function App() {
     new URLSearchParams(location.search).has("replay"),
   );
   const identityGeneration = useRef(0);
+  const bookmarks = useMemo(() => {
+    const generation = identityGeneration.current;
+    return createReplayBookmarks(
+      () => identityGeneration.current === generation,
+    );
+  }, [me?.userId, sessionEpoch]);
   const queueRevision = useRef(0);
+  const busyGeneration = useRef<number | null>(null);
+  const mutate = useMemo(createMutationClient, [
+    sessionEpoch,
+    me?.userId,
+    room?.roomId,
+    room?.lobbyGeneration,
+  ]);
   const socket = useRef<Socket | null>(null),
     binding = useRef(""),
+    frameBinding = useRef(""),
+    attaching = useRef<{
+      matchId: string;
+      binding: string;
+      promise: Promise<void>;
+    } | null>(null),
     latest = useRef<Frame | null>(null),
     roomRef = useRef<Room | null>(null),
     meRef = useRef<Me | null>(null);
   meRef.current = me;
   function showRoom(next: Room | null) {
     const current = roomRef.current;
-    if (next && current?.roomId === next.roomId && current.roomViewSeq > next.roomViewSeq)
+    if (
+      next &&
+      current?.roomId === next.roomId &&
+      current.roomViewSeq > next.roomViewSeq
+    )
       return;
+    if (current?.matchId !== next?.matchId || !next) {
+      latest.current = null;
+      setFrame(null);
+      attaching.current = null;
+    }
     roomRef.current = next;
     setRoom(next);
     const seated = next?.status === "WAITING" || next?.status === "PLAYING";
@@ -217,11 +259,15 @@ function App() {
     );
   }
   const run = async (fn: () => Promise<void>) => {
+    const generation = identityGeneration.current;
+    if (busyGeneration.current === generation) return;
+    busyGeneration.current = generation;
     setBusy(true);
     setError("");
     try {
       await fn();
     } catch (e) {
+      if (generation !== identityGeneration.current) return;
       if ((e as any).code === "UNAUTHENTICATED") {
         clearIdentityContext(true);
         setAccountPage("login");
@@ -229,7 +275,10 @@ function App() {
       }
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      if (busyGeneration.current === generation) {
+        busyGeneration.current = null;
+        setBusy(false);
+      }
     }
   };
   function emit<T>(
@@ -239,6 +288,7 @@ function App() {
   ): Promise<any> {
     return new Promise((resolve, reject) => {
       const s = socket.current,
+        connectionId = s?.id,
         generation = identityGeneration.current;
       if (!s?.connected) {
         reject(new Error("正在连接，请稍候"));
@@ -250,6 +300,7 @@ function App() {
         (err: Error | null, r: any) => {
           if (
             socket.current !== s ||
+            s.id !== connectionId ||
             identityGeneration.current !== generation
           ) {
             reject(new Error("连接有变，正在重新同步"));
@@ -270,65 +321,112 @@ function App() {
       );
     });
   }
-  async function attach(matchId: string) {
+  async function attach(matchId: string, navigate = true) {
     if (!binding.current) return;
-    const generation = identityGeneration.current;
-    await emit("game:attach", {
+    // Room push, start response and watch acknowledgement can arrive together.
+    const current = attaching.current;
+    if (current?.matchId === matchId && current.binding === binding.current)
+      return current.promise;
+    const bindingId = binding.current;
+    const promise = emit("game:attach", {
       matchId,
-      bindingId: binding.current,
+      bindingId,
       lastStreamId: latest.current?.streamId ?? null,
       lastViewSeq: latest.current?.viewSeq ?? null,
+    }).then(() => {
+      if (
+        navigate &&
+        bindingId === binding.current &&
+        latest.current?.matchId === matchId
+      )
+        setScreen("game");
     });
-    if (generation === identityGeneration.current && latest.current?.matchId === matchId)
-      setScreen("game");
+    attaching.current = { matchId, binding: bindingId, promise };
+    try {
+      await promise;
+    } finally {
+      if (attaching.current?.promise === promise) attaching.current = null;
+    }
   }
-  async function watch(r: Room) {
+  async function watch(r: Room, navigate = true) {
     const generation = identityGeneration.current;
     if (!r.slots.some((member) => member?.userId === meRef.current?.userId))
       return;
     showRoom(r);
     await emit("room:watch", { roomId: r.roomId });
     const current = roomRef.current;
-    if (generation !== identityGeneration.current || current?.roomId !== r.roomId) return;
-    if (current.matchId) await attach(current.matchId);
-    else setScreen("room");
+    if (
+      generation !== identityGeneration.current ||
+      current?.roomId !== r.roomId
+    )
+      return;
+    if (
+      current.matchId &&
+      (latest.current?.matchId !== current.matchId ||
+        frameBinding.current !== binding.current)
+    ) {
+      await attach(current.matchId, navigate);
+    } else if (navigate) setScreen(current.matchId ? "game" : "room");
   }
   async function claim(force = false) {
     const generation = identityGeneration.current,
       connection = socket.current,
+      expectedUser = meRef.current?.userId,
       connectionId = connection?.id;
+    let claimedBinding: string | undefined;
     setClaimError("");
     const valid = () =>
       generation === identityGeneration.current &&
-      connection === socket.current && connection?.connected && connection.id === connectionId;
+      (!claimedBinding || claimedBinding === binding.current) &&
+      connection === socket.current &&
+      connection?.connected &&
+      connection.id === connectionId;
     try {
       const r = await emit("session:claim", { takeover: force });
       if (!valid()) return;
-      binding.current = r.bindingId;
+      claimedBinding = binding.current = r.bindingId;
       setTakeover(false);
       const u = await api<Me>("/me");
       if (!valid()) return;
+      if (u.userId !== expectedUser) {
+        // Another tab changed the cookie while this connection was offline.
+        clearIdentityContext(false);
+        meRef.current = u;
+        setMe(u);
+        setScreen("home");
+        return;
+      }
       meRef.current = u;
       setMe(u);
       if (u.roomId) {
         const r = await api<Room>("/rooms/" + u.roomId);
         if (!valid()) return;
-        await watch(r);
+        // Refresh subscriptions in place when a brief disconnect occurs while
+        // reading rules, visiting a profile, or reviewing an earlier game.
+        const previous = roomRef.current;
+        const changed =
+          previous?.roomId !== r.roomId ||
+          previous.matchId !== r.matchId ||
+          previous.lobbyGeneration !== r.lobbyGeneration;
+        await watch(r, changed && !initialReplayIntent.current);
       } else if (roomRef.current?.matchId) {
         const previous = roomRef.current;
-        const finishedRoom = await api<Room>("/rooms/" + previous.roomId).catch((e) => {
-          if (e.code === "FORBIDDEN" || e.code === "NOT_FOUND") return null;
-          throw e;
-        });
+        const finishedRoom = await api<Room>("/rooms/" + previous.roomId).catch(
+          (e) => {
+            if (e.code === "FORBIDDEN" || e.code === "NOT_FOUND") return null;
+            throw e;
+          },
+        );
         if (!valid()) return;
-        if (finishedRoom && finishedRoom.matchId === previous.matchId) await watch(finishedRoom);
+        if (finishedRoom && finishedRoom.matchId === previous.matchId)
+          await watch(finishedRoom, false);
         else {
           showRoom(null);
-          await attach(previous.matchId!);
+          await attach(previous.matchId!, false);
         }
       } else if (roomRef.current) {
         showRoom(null);
-        setScreen((old) => old === "room" ? "home" : old);
+        setScreen((old) => (old === "room" ? "home" : old));
       }
       if (!valid()) return;
       if (initialReplayIntent.current) {
@@ -362,9 +460,15 @@ function App() {
         setCapabilities(caps);
         setMe(user);
       })
-      .catch((e) => { if (active) setBootError(e.message); })
-      .finally(() => { if (active) setBoot(false); });
-    return () => { active = false; };
+      .catch((e) => {
+        if (active) setBootError(e.message);
+      })
+      .finally(() => {
+        if (active) setBoot(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [bootAttempt]);
   useEffect(() => {
     if (!me?.userId || authPaused) return;
@@ -381,13 +485,20 @@ function App() {
       active &&
       generation === identityGeneration.current &&
       meRef.current?.userId === expectedUser;
+    const slow = setTimeout(() => {
+      if (valid() && !s.connected)
+        setConnectionIssue((issue) => issue ?? "offline");
+    }, 2000);
     s.on("connect", () => {
       if (!valid()) return;
+      clearTimeout(slow);
+      setConnectionIssue(null);
       setNetwork(true);
       claim();
     });
     s.on("disconnect", () => {
       if (!valid()) return;
+      setConnectionIssue("offline");
       setNetwork(false);
       setControlReady(false);
       setClaimError("");
@@ -396,7 +507,18 @@ function App() {
     s.on("connect_error", (e) => {
       if (!valid()) return;
       setNetwork(false);
-      setError(e.message);
+      if (e.data?.code === "UNAUTHENTICATED") {
+        clearIdentityContext(true);
+        setAccountPage("login");
+        setScreen("account");
+        setError("登录已失效，请重新登录或以游客入座");
+      } else if (e.data?.code === "PROTOCOL_UNSUPPORTED") {
+        setConnectionIssue("update");
+      } else setConnectionIssue("offline");
+    });
+    s.on("server:hello", ({ connectionId, serverTime }) => {
+      if (valid() && connectionId === s.id && Number.isFinite(serverTime))
+        setServerTimeOrigin(serverTime - performance.now());
     });
     s.on("lobby:rooms", (l: PublicLobby) => {
       if (valid()) setLobby(l);
@@ -416,20 +538,24 @@ function App() {
         .then((r) => {
           if (valid()) return watch(r);
         })
-        .catch((e) => setError(e.message));
+        .catch((e) => {
+          if (valid()) setClaimError(e.message);
+        });
     });
     s.on("social:changed", () => {
       if (valid()) void socialRefresh.current();
     });
     s.on("room:view", (r: Room) => {
       if (!valid()) return;
-      if (roomRef.current && roomRef.current.roomId !== r.roomId) return;
-      if (roomRef.current && r.roomViewSeq < roomRef.current.roomViewSeq) return;
+      if (roomRef.current?.roomId !== r.roomId) return;
+      if (r.roomViewSeq < roomRef.current.roomViewSeq) return;
       const rating = r.slots.find(
         (m) => m?.userId === meRef.current?.userId,
       )?.rating;
       if (rating != null)
-        setMe((old) => (old && old.rating !== rating ? { ...old, rating } : old));
+        setMe((old) =>
+          old && old.rating !== rating ? { ...old, rating } : old,
+        );
       if (
         r.status === "CLOSED" ||
         !r.slots.some((m) => m?.userId === meRef.current?.userId)
@@ -449,17 +575,29 @@ function App() {
         setFrame(null);
         setScreen("room");
       }
+      // A watch acknowledgement also pushes a room snapshot. Only a new
+      // start should override the screen chosen by the watch caller.
+      const started = r.matchId !== roomRef.current?.matchId;
       showRoom(r);
-      if (r.matchId && r.matchId !== latest.current?.matchId && binding.current)
-        attach(r.matchId).catch((e) => setError(e.message));
+      if (
+        r.matchId &&
+        started &&
+        r.matchId !== latest.current?.matchId &&
+        binding.current
+      )
+        attach(r.matchId).catch((e) => {
+          if (valid() && roomRef.current?.matchId === r.matchId)
+            setClaimError(e.message);
+        });
     });
     s.on("game:view", (f: Frame) => {
       if (!valid()) return;
-      if (
-        roomRef.current?.status === "WAITING" &&
-        roomRef.current.previousMatchIds.includes(f.matchId)
-      )
-        return;
+      if (!binding.current) return;
+      const expected =
+        roomRef.current?.matchId ??
+        attaching.current?.matchId ??
+        latest.current?.matchId;
+      if (expected !== f.matchId) return;
       const old = latest.current;
       if (
         old &&
@@ -468,8 +606,12 @@ function App() {
       )
         return;
       if (old && old.streamId !== f.streamId && !f.syncId) return;
+      frameBinding.current = binding.current;
       latest.current = f;
       setFrame(f);
+      // A retry may receive the first frame after the start request timed out.
+      if (f.syncId && roomRef.current?.matchId === f.matchId)
+        setScreen((old) => (old === "room" ? "game" : old));
     });
     s.on("server:notice", (n: { code: string; message: string }) => {
       if (!valid()) return;
@@ -493,6 +635,7 @@ function App() {
     });
     return () => {
       active = false;
+      clearTimeout(slow);
       s.removeAllListeners();
       s.disconnect();
       socket.current = null;
@@ -506,10 +649,10 @@ function App() {
     const q = params.toString();
     history.replaceState(null, "", location.pathname + (q ? "?" + q : ""));
   }, [screen, replayTarget]);
-  async function login() {
+  async function login(displayName: string) {
     await run(async () => {
-      const u = await api<Me>("/sessions/guest", "POST", {
-        displayName: name.trim(),
+      const u = await mutate<Me>("/sessions/guest", {
+        displayName,
       });
       setAuthPaused(false);
       setMe({ ...u, roomId: null, matchId: null });
@@ -548,7 +691,11 @@ function App() {
     const params = new URLSearchParams(location.search);
     params.delete("invite");
     const query = params.toString();
-    history.replaceState(null, "", location.pathname + (query ? "?" + query : ""));
+    history.replaceState(
+      null,
+      "",
+      location.pathname + (query ? "?" + query : ""),
+    );
     void join(pending);
   }, [controlReady, screen, authPaused]);
   // Public tables are pushed live while the lounge is on screen.
@@ -573,78 +720,108 @@ function App() {
         if (active && revision === queueRevision.current) setMatching(status);
       })
       .catch(() => {});
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [network, me?.userId]);
-  const isHost = !!room && room.hostUserId === me?.userId,
-    meReady = !!room?.slots.find((m) => m?.userId === me?.userId)?.ready,
-    readyCount = room?.slots.filter((m) => m?.ready).length ?? 0,
-    allReady = readyCount === 4;
   // A finished table no longer holds the seat; only WAITING/PLAYING do.
   const liveRoom =
-    room && (room.status === "WAITING" || room.status === "PLAYING")
-      ? room
-      : null,
+      room && (room.status === "WAITING" || room.status === "PLAYING")
+        ? room
+        : null,
     seatedRoomId = liveRoom?.roomId ?? me?.roomId ?? null,
     inMatch = liveRoom ? liveRoom.status === "PLAYING" : !!me?.matchId;
-  /** Before taking another seat: ask, then leave the waiting room. False keeps the seat. */
-  async function leaveFirst(): Promise<boolean> {
+  useEffect(() => {
+    if (!leavePrompt) return;
+    if (
+      !controlReady ||
+      inMatch ||
+      seatedRoomId !== leavePrompt.roomId ||
+      (liveRoom &&
+        (liveRoom.lobbyGeneration !== leavePrompt.lobbyGeneration ||
+          !liveRoom.slots.some((m) => m?.memberId === leavePrompt.memberId)))
+    )
+      leavePrompt.decide(false);
+  }, [leavePrompt, controlReady, inMatch, seatedRoomId, liveRoom]);
+
+  /** Confirm without releasing anything. The server checks both seats together. */
+  async function confirmTransfer(
+    destination: TransferPrompt["destination"] = "table",
+  ): Promise<SeatTransfer | false | undefined> {
     const roomId = seatedRoomId;
-    if (!roomId) return true;
+    if (!roomId) return undefined;
     if (inMatch) throw Error("这一局还没打完，先回牌桌吧");
-    const opener = document.activeElement;
-    const ok = await new Promise<boolean>((resolve) =>
-      setLeavePrompt(() => resolve),
-    );
-    setLeavePrompt(null);
-    if (!ok) {
-      if (opener instanceof HTMLElement) requestAnimationFrame(() => opener.focus());
-      return false;
-    }
+    const generation = identityGeneration.current;
     const old =
       liveRoom?.roomId === roomId
         ? liveRoom
         : await api<Room>("/rooms/" + roomId);
-    await api("/rooms/" + roomId + "/leave", "POST", {
+    const member = old.slots.find((m) => m?.userId === me?.userId);
+    if (generation !== identityGeneration.current) return false;
+    if (!member || old.status !== "WAITING")
+      throw Error("牌桌有变，请先回桌查看");
+    const opener = document.activeElement;
+    const transfer = {
+      roomId,
       lobbyGeneration: old.lobbyGeneration,
-    });
-    showRoom(null);
-    return true;
+      memberId: member.memberId,
+    };
+    const ok = await new Promise<boolean>((decide) =>
+      setLeavePrompt({ ...transfer, destination, decide }),
+    );
+    setLeavePrompt(null);
+    if (!ok) {
+      if (opener instanceof HTMLElement)
+        requestAnimationFrame(() => opener.focus());
+      return false;
+    }
+    return generation === identityGeneration.current && transfer;
   }
   async function startMatch(format: MatchFormat) {
     await run(async () => {
-      if (!(await leaveFirst())) return;
-      await changeQueue("POST", format);
+      const transfer = await confirmTransfer("queue");
+      if (transfer === false) return;
+      await changeQueue("POST", format, transfer);
+      if (transfer && roomRef.current?.roomId === transfer.roomId)
+        showRoom(null);
     });
   }
   async function cancelMatch() {
     await run(() => changeQueue("DELETE"));
   }
-  async function changeQueue(method: "POST" | "DELETE", format?: MatchFormat) {
+  async function changeQueue(
+    method: "POST" | "DELETE",
+    format?: MatchFormat,
+    transfer?: SeatTransfer,
+  ) {
     const revision = ++queueRevision.current;
-    const status = await api<MatchQueueStatus>("/match/queue", method, format && { format });
+    const status = await api<MatchQueueStatus>(
+      "/match/queue",
+      method,
+      format && { format, transfer },
+    );
     if (revision === queueRevision.current) setMatching(status);
   }
   async function joinPublic(roomId: string) {
     if (liveRoom && roomId === liveRoom.roomId) return setScreen("room");
     await run(async () => {
-      if (!(await leaveFirst())) return;
-      const r = await api<Room>("/rooms/" + roomId + "/join", "POST", {});
-      latest.current = null;
-      setFrame(null);
+      const transfer = await confirmTransfer();
+      if (transfer === false) return;
+      const r = await mutate<Room>("/rooms/" + roomId + "/join", { transfer });
       await watch(r);
     });
   }
   async function newRoom() {
     await run(async () => {
-      if (!(await leaveFirst())) return;
-      const r = await api<Room>("/rooms", "POST", {
+      const transfer = await confirmTransfer();
+      if (transfer === false) return;
+      const r = await mutate<Room>("/rooms", {
+        transfer,
         format: "EAST_ONLY",
         rulesetId: RULESET,
         timePresetId: "standard-v1",
         visibility: "PRIVATE",
       });
-      latest.current = null;
-      setFrame(null);
       await watch(r);
     });
   }
@@ -653,22 +830,26 @@ function App() {
       return setScreen(liveRoom.matchId ? "game" : "room");
     const generation = identityGeneration.current;
     await run(async () => {
-      if (!(await leaveFirst())) return;
+      const transfer = await confirmTransfer();
+      if (transfer === false) return;
       if (generation !== identityGeneration.current) return;
-      const joined = await api<Room>("/rooms/join", "POST", { inviteCode });
+      const joined = await mutate<Room>("/rooms/join", {
+        inviteCode,
+        transfer,
+      });
       if (generation === identityGeneration.current) await watch(joined);
     });
   }
   async function roomAction(path: string, method: string, body?: unknown) {
     await run(async () => {
       try {
-        const r = await api<Room>(
+        const r = await mutate<Room>(
           "/rooms/" + room!.roomId + path,
-          method,
           {
             ...((body as object) ?? {}),
             lobbyGeneration: room!.lobbyGeneration,
           },
+          method,
           method === "DELETE"
             ? {
                 expectedRoomVersion: String(room!.roomVersion),
@@ -681,12 +862,19 @@ function App() {
             (m) => m?.userId === me?.userId,
           )?.ready;
           showRoom(r);
-          if (wasReady && (path === "/config" || path.endsWith("/bot")))
+          if (
+            wasReady &&
+            path !== "/ready" &&
+            !r.slots.find((m) => m?.userId === me?.userId)?.ready
+          )
             setError("牌桌有变，请重新准备");
         }
       } catch (e) {
-        const current = await api<Room>("/rooms/" + room!.roomId);
-        if (roomRef.current?.roomId === current.roomId) showRoom(current);
+        const current = await api<Room>("/rooms/" + room!.roomId).catch(
+          () => null,
+        );
+        if (current && roomRef.current?.roomId === current.roomId)
+          showRoom(current);
         throw e;
       }
     });
@@ -712,14 +900,19 @@ function App() {
     });
   }
   function openReplay(id: string, handId?: string) {
-    setReplayTarget({ id, handId, from: screen === "game" ? "game" : "history" });
+    setError("");
+    setReplayTarget({
+      id,
+      handId,
+      from: screen === "game" ? "game" : "history",
+    });
     setScreen("replay");
   }
   async function rematch() {
     if (!room) return;
     await run(async () => {
       const r = await api<Room>("/rooms/" + room.roomId);
-      const next = await api<Room>("/rooms/" + r.roomId + "/rematch", "POST", {
+      const next = await mutate<Room>("/rooms/" + r.roomId + "/rematch", {
         expectedRoomVersion: r.roomVersion,
         lobbyGeneration: r.lobbyGeneration,
       });
@@ -730,7 +923,11 @@ function App() {
   }
   function clearIdentityContext(clearMe: boolean) {
     identityGeneration.current++;
+    busyGeneration.current = null;
+    setBusy(false);
     queueRevision.current++;
+    fields.setName("");
+    fields.setCode("");
     inviteConsumed.current = false;
     binding.current = "";
     latest.current = null;
@@ -743,13 +940,18 @@ function App() {
     setLobby(null);
     setReplayTarget(null);
     initialReplayIntent.current = false;
-    for (const key of Object.keys(sessionStorage))
-      if (key.startsWith("mj_pending_")) sessionStorage.removeItem(key);
+    try {
+      for (const key of Object.keys(sessionStorage))
+        if (key.startsWith("mj_pending_")) sessionStorage.removeItem(key);
+    } catch {
+      // Private browsing can deny storage access. Identity reset must still finish.
+    }
     if (clearMe) {
       meRef.current = null;
       setMe(null);
     }
     setNetwork(false);
+    setConnectionIssue(null);
   }
   function openAccount(
     page: AccountPage = "profile",
@@ -788,7 +990,7 @@ function App() {
     setCapabilities(await api<any>("/capabilities"));
   }
   async function releaseForAuth() {
-    await api("/auth/release-control", "POST", {});
+    await mutate("/auth/release-control");
     clearIdentityContext(false);
     setAuthPaused(true);
     setMe((old) => (old ? { ...old, roomId: null, matchId: null } : null));
@@ -803,6 +1005,7 @@ function App() {
     setScreen(frame ? "game" : room ? "room" : "home");
   }
   const view = frame?.state;
+  const finalOpen = screen === "game" && view?.hand.phase === "MATCH_RESULT";
   return (
     <div className={`app ${screen === "game" ? "game-app" : ""}`}>
       <header className="header">
@@ -844,12 +1047,16 @@ function App() {
           <button
             className={`account-entry${screen === "account" ? " active" : ""}`}
             aria-label={
-              friendsPending ? `个人信息，${friendsPending} 条待处理` : "个人信息"
+              friendsPending
+                ? `个人信息，${friendsPending} 条待处理`
+                : "个人信息"
             }
             onClick={() => openAccount(me ? "profile" : "login")}
           >
             {me?.identityKind === "ACCOUNT" && <Avatar id={me.avatarId} />}
-            <span className="identity-name">{me?.displayName ?? "登录"}</span>
+            <span className={me ? "identity-name" : "sign-in-label"}>
+              {me?.displayName ?? "登录"}
+            </span>
             {me?.identityKind === "GUEST" && (
               <span className="identity-kind">游客</span>
             )}
@@ -867,7 +1074,7 @@ function App() {
           />
         </div>
       </header>
-      {error && (
+      {error && !finalOpen && (
         <div className="toast" role="alert">
           <span>{error}</span>
           <button onClick={() => setError("")} aria-label="关闭">
@@ -875,11 +1082,40 @@ function App() {
           </button>
         </div>
       )}
-      {leavePrompt && <LeaveTableDialog decide={leavePrompt} />}
-      {takeover && (
+      {leavePrompt && <LeaveTableDialog {...leavePrompt} />}
+      {me &&
+        !authPaused &&
+        !network &&
+        connectionIssue &&
+        (screen !== "game" || !view || connectionIssue === "update") && (
+          <div className="connection-notice" role="status">
+            <span>
+              {connectionIssue === "update"
+                ? "游戏已更新，请刷新后继续。"
+                : "连接中断，正在重连。牌桌操作暂时不可用。"}
+            </span>
+            {connectionIssue === "update" ? (
+              <button className="text-button" onClick={() => location.reload()}>
+                刷新页面
+              </button>
+            ) : (
+              <button
+                className="text-button"
+                onClick={() => socket.current?.connect()}
+              >
+                立即重连
+              </button>
+            )}
+          </div>
+        )}
+      {takeover && network && (
         <div className="takeover">
           <p>这张牌桌的灯，正亮在另一个页面里。</p>
-          <button className="primary" onClick={() => run(() => claim(true))}>
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={() => run(() => claim(true))}
+          >
             在这里继续
           </button>
         </div>
@@ -887,7 +1123,9 @@ function App() {
       {network && claimError && !takeover && (
         <div className="takeover">
           <p role="alert">{claimError}</p>
-          <button className="primary" onClick={() => void claim()}>重新连接牌桌</button>
+          <button className="primary" onClick={() => void claim()}>
+            重新连接牌桌
+          </button>
         </div>
       )}
       {capabilities?.maintenance && (
@@ -895,607 +1133,241 @@ function App() {
           正在扫雪修灯：进行中的对局照常，暂不开新桌。
         </p>
       )}
-      <PageBoundary key={screen === "replay" && replayTarget?.from === "history" ? "account" : screen}>
-      {boot ? (
-        <main className="loading">掸掸雪，正在为你留座…</main>
-      ) : bootError ? (
-        <main className="loading boot-retry">
-          <p role="alert">{bootError}</p>
-          <button className="secondary" onClick={() => {
-            setBootError("");
-            setBoot(true);
-            setBootAttempt((n) => n + 1);
-          }}>重新连接</button>
-        </main>
-      ) : screen === "home" ? (
-        <main className="lounge">
-          <section className="lounge-stage">
-            <div className="lounge-inner">
-              <div className="hero-copy">
-                <h1>
-                  山上落雪，
-                  <br />
-                  桌边点灯。
-                </h1>
-                <p className="intro">
-                  发一条链接，朋友推门就坐；
-                  <br />
-                  缺一家，请假想妖来凑。
-                </p>
-              </div>
-              {!me ? (
-                <form
-                  className="entry-card"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    login();
-                  }}
-                >
-                  <h2>留个名字，进屋坐</h2>
-                  <div className="entry-row">
-                    <input
-                      id="nickname"
-                      aria-label="牌桌上的名字"
-                      placeholder="牌桌上怎么称呼你"
-                      maxLength={16}
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      autoComplete="nickname"
-                    />
-                    <button className="primary" disabled={busy || !name.trim()}>
-                      入座
-                    </button>
-                  </div>
-                  <small>不必注册。关了页面再回来，灯和座位都还在。</small>
-                  <div className="account-shortcuts">
-                    <button
-                      type="button"
-                      className="text-button"
-                      disabled={!capabilities?.auth?.passwordLogin}
-                      onClick={() => openAccount("login")}
-                    >
-                      已有账号，登录
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <div className="entry-card">
-                  <h2>
-                    {liveRoom
-                      ? inMatch
-                        ? "你的对局正在进行"
-                        : "你已在牌桌入座"
-                      : "灯还亮着，来一局？"}
-                  </h2>
-                  <p className="guest-hint">
-                    {liveRoom ? (
-                      <>
-                        {formatName(liveRoom.config.format)}
-                        {inMatch
-                          ? "，回桌后可继续对局。"
-                          : `，已有 ${readyCount} / 4 家准备。`}
-                      </>
-                    ) : me.identityKind === "ACCOUNT" ? (
-                      `${me.displayName}，回来啦，座位给你焐着。`
-                    ) : (
-                      <>
-                        你现在是游客。
-                        {capabilities?.auth?.registration && (
-                          <>
-                            <button
-                              className="text-button"
-                              onClick={() => openAccount("register")}
-                            >
-                              注册
-                            </button>
-                            后，换台设备也能接着打。
-                          </>
-                        )}
-                      </>
-                    )}
-                  </p>
-                  <div className="create-line">
-                    {liveRoom && (
-                      <button
-                        className="primary create"
-                        onClick={() => setScreen(inMatch ? "game" : "room")}
-                      >
-                        {inMatch ? "继续对局" : "回到牌桌"}
-                      </button>
-                    )}
-                    {!inMatch && (
-                      <button
-                        className={liveRoom ? "secondary create" : "primary create"}
-                        onClick={newRoom}
-                        disabled={
-                          busy ||
-                          !controlReady ||
-                          !capabilities ||
-                          capabilities.maintenance ||
-                          !!matching?.queued
-                        }
-                      >
-                        点灯开桌
-                      </button>
-                    )}
-                  </div>
-                  {!inMatch && (
-                    <>
-                      <MatchPanel
-                        status={matching}
-                        cancelDisabled={busy || !controlReady}
-                        formats={capabilities?.formats ?? ["EAST_ONLY", "HANCHAN"]}
-                        disabled={
-                          busy || !controlReady || !capabilities || capabilities.maintenance
-                        }
-                        onStart={startMatch}
-                        onCancel={cancelMatch}
-                      />
-                      <form
-                        className="join-line"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (!busy && controlReady && code.length === 6) void join(code);
-                        }}
-                      >
-                        <input
-                          aria-label="房间邀请码"
-                          enterKeyHint="go"
-                          placeholder="或输入朋友的 6 位邀请码"
-                          maxLength={6}
-                          inputMode="numeric"
-                          value={code}
-                          onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-                        />
-                        <button
-                          className="secondary"
-                          type="submit"
-                          disabled={busy || code.length !== 6 || !controlReady}
-                        >
-                          入座
-                        </button>
-                      </form>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="hero-art">
-              <div className="art-hand" aria-hidden="true">
-                {[0, 32, 36, 68, 72, 104, 108, 112, 116, 120, 124, 128, 132].map(
-                  (t) => (
-                    <Tile key={t} tile={t} />
-                  ),
-                )}
-              </div>
-            </div>
-          </section>
-          {me && (
-            <PublicTables
-              lobby={lobby}
-              disabled={
-                busy || !controlReady || !!matching?.queued || inMatch
-              }
-              onJoin={joinPublic}
-            />
-          )}
-          <div className="lounge-bottom">
-            <div className="lounge-note">
-              <h2>把夜晚留给牌局</h2>
-              <p>不必下载，不必久等。外头风雪再大，这里总有一盏灯。</p>
-            </div>
-            <div className="lounge-feature">
-              <h3>一条链接，推门就坐</h3>
-              <p>
-                开桌后把邀请链接发给朋友，点开便坐到你身边。缺一家，就请假想妖补上：它们是会打牌的
-                AI，朋友一到就让座。
-              </p>
-            </div>
-            <div className="lounge-feature">
-              <h3>一张有纵深的牌桌</h3>
-              <p>
-                横屏即是 3D
-                牌桌。快速出牌、自动摸切、不鸣牌，一键开关，出牌像变一个练熟了的小魔术。
-              </p>
-            </div>
-          </div>
-        </main>
-      ) : screen === "room" && room ? (
-        <main className="room-page">
-          <div className="room-head">
-            <h1>灯点着，等你们到齐。</h1>
+      <PageBoundary
+        key={
+          screen === "replay" && replayTarget?.from === "history"
+            ? "account"
+            : screen
+        }
+      >
+        {boot ? (
+          <main className="loading">掸掸雪，正在为你留座…</main>
+        ) : bootError ? (
+          <main className="loading boot-retry">
+            <p role="alert">{bootError}</p>
             <button
-              className="text-button"
-              onClick={() =>
-                run(async () => {
-                  await api("/rooms/" + room.roomId + "/leave", "POST", {
-                    lobbyGeneration: room.lobbyGeneration,
-                  });
-                  showRoom(null);
-                  setScreen("home");
-                })
-              }
+              className="secondary"
+              onClick={() => {
+                setBootError("");
+                setBoot(true);
+                setBootAttempt((n) => n + 1);
+              }}
             >
-              离开牌桌
+              重新连接
             </button>
-          </div>
-          <section className="room-table" aria-label="牌桌">
-            <header className="room-bar">
-              <div className="room-invite">
-                <span className="room-invite-label">邀请码</span>
-                <strong>{room.inviteCode}</strong>
-                <div className="room-invite-actions">
-                  <button
-                    className="secondary"
-                    onClick={() =>
-                      run(async () => {
-                        await navigator.clipboard.writeText(
-                          location.origin +
-                            import.meta.env.BASE_URL +
-                            "?invite=" +
-                            room.inviteCode,
-                        );
-                        setError("邀请链接已复制，发给朋友，推门就能坐");
-                      })
-                    }
-                  >
-                    复制邀请链接
-                  </button>
-                  {me?.identityKind === "ACCOUNT" &&
-                    capabilities?.friendInvitations &&
-                    isHost && (
-                      <button
-                        className="secondary"
-                        onClick={() => openAccount("profile", "friends")}
-                      >
-                        邀请好友
-                      </button>
-                    )}
-                </div>
-              </div>
-              <div className="room-settings">
-                {isHost && room.status === "WAITING" ? (
-                  <>
-                    <label>
-                      赛制
-                      <select
-                        aria-label="赛制"
-                        value={room.config.format}
-                        disabled={busy}
-                        onChange={(e) =>
-                          roomAction("/config", "PUT", {
-                            format: e.target.value,
-                            expectedRoomVersion: room.roomVersion,
-                          })
-                        }
-                      >
-                        {capabilities?.formats.map((f) => (
-                          <option key={f} value={f}>
-                            {formatName(f)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="visibility-toggle">
-                      <input
-                        type="checkbox"
-                        checked={room.visibility === "PUBLIC"}
-                        disabled={busy}
-                        onChange={(e) =>
-                          roomAction("/visibility", "PUT", {
-                            visibility: e.target.checked
-                              ? "PUBLIC"
-                              : "PRIVATE",
-                            expectedRoomVersion: room.roomVersion,
-                          })
-                        }
-                      />
-                      公开到大厅
-                    </label>
-                  </>
-                ) : (
-                  <>
-                    <span>{formatName(room.config.format)}</span>
-                    {room.visibility === "PUBLIC" && (
-                      <span>公开牌桌，谁都能坐下</span>
-                    )}
-                  </>
-                )}
-              </div>
-            </header>
-            <ol className="seats">
-              {room.slots.map((m, i) => (
-                <li
-                  className={`seat-card ${m ? "occupied" : "empty"} ${m?.ready ? "is-ready" : ""}`}
-                  key={i}
-                >
-                  <div className="seat-top">
-                    <span className="seat-index">{i + 1} 号位</span>
-                    {m && (
-                      <span className={`ready ${m.ready ? "yes" : ""}`}>
-                        {m.ready ? "已准备" : "未准备"}
-                      </span>
-                    )}
-                  </div>
-                  <div className="seat-avatar" aria-hidden="true">
-                    {m ? (
-                      m.participantKind === "BOT" ? (
-                        "妖"
-                      ) : (
-                        <Avatar id={m.avatarId} />
-                      )
-                    ) : (
-                      <svg viewBox="0 0 24 24" width="20" height="20">
-                        <path
-                          d="M12 5v14M5 12h14"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.5"
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                    )}
-                  </div>
-                  <h2>{m?.displayName ?? "虚位以待"}</h2>
-                  <p className="seat-sub">
-                    {m
-                      ? m.participantKind === "BOT"
-                        ? `${botLevelLabel(m.botLevel)}假想妖`
-                        : `${m.userId === room.hostUserId ? "房主，" : ""}${m.userId === me?.userId ? "你" : m.connected ? "在线" : "暂离"}`
-                      : "邀一位朋友，或请假想妖来坐"}
-                    {m?.participantKind === "HUMAN" && (
-                      <TailBadge rating={m.rating} withValue />
-                    )}
-                  </p>
-                  <div className="seat-controls">
-                    {m ? (
-                      m.participantKind === "BOT" &&
-                      isHost && (
-                        <>
-                          <select
-                            aria-label={`${i + 1} 号位假想妖档位`}
-                            value={m.botLevel ?? "STANDARD"}
-                            disabled={busy}
-                            onChange={(e) =>
-                              roomAction("/slots/" + i + "/bot", "PUT", {
-                                botLevel: e.target.value,
-                                expectedRoomVersion: room.roomVersion,
-                              })
-                            }
-                          >
-                            {capabilities?.botLevels.map((level) => (
-                              <option key={level} value={level}>
-                                {botLevelLabel(level)}
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            className="secondary"
-                            disabled={busy}
-                            onClick={() =>
-                              roomAction("/slots/" + i + "/bot", "DELETE")
-                            }
-                          >
-                            请离
-                          </button>
-                        </>
-                      )
-                    ) : isHost ? (
-                      <>
-                        <select
-                          aria-label={`${i + 1} 号位请假想妖入座的档位`}
-                          value={inviteLevels[i] ?? "STANDARD"}
-                          disabled={busy}
-                          onChange={(e) =>
-                            setInviteLevels((levels) => ({
-                              ...levels,
-                              [i]: e.target.value as BotLevel,
-                            }))
-                          }
-                        >
-                          {(capabilities?.botLevels ?? BOT_LEVELS).map(
-                            (level) => (
-                              <option key={level} value={level}>
-                                {botLevelLabel(level)}
-                              </option>
-                            ),
-                          )}
-                        </select>
-                        <button
-                          className="secondary"
-                          disabled={busy}
-                          onClick={() =>
-                            roomAction("/slots/" + i + "/bot", "PUT", {
-                              botLevel: inviteLevels[i] ?? "STANDARD",
-                              expectedRoomVersion: room.roomVersion,
-                            })
-                          }
-                        >
-                          请假想妖入座
-                        </button>
-                      </>
-                    ) : (
-                      <span className="seat-wait">等朋友推门</span>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ol>
-            <footer className="room-rail">
-              <div className="room-progress">
-                <p>
-                  <strong>
-                    {readyCount}
-                    <span> / 4</span>
-                  </strong>
-                  已准备
-                </p>
-                <p className="room-rules">
-                  起始 25,000 点，有赤宝牌与食断；出牌 15 秒，应答 8 秒
-                </p>
-              </div>
-              <div className="room-buttons">
-                <button
-                  className={meReady ? "secondary" : "primary"}
-                  disabled={busy}
-                  onClick={() =>
-                    roomAction("/ready", "PUT", {
-                      ready: !meReady,
-                      expectedRoomVersion: room.roomVersion,
-                    })
-                  }
-                >
-                  {meReady ? "取消准备" : "准备"}
-                </button>
-                {isHost && (
-                  <button
-                    className={allReady ? "primary" : "secondary"}
-                    disabled={busy || capabilities?.maintenance || !allReady}
-                    onClick={() =>
-                      run(async () => {
-                        const r = await api<{ matchId: string }>(
-                          "/rooms/" + room.roomId + "/start",
-                          "POST",
-                          {
-                            expectedRoomVersion: room.roomVersion,
-                            lobbyGeneration: room.lobbyGeneration,
-                          },
-                        );
-                        await attach(r.matchId);
-                      })
-                    }
-                  >
-                    开局
-                  </button>
-                )}
-              </div>
-            </footer>
-          </section>
-          <p className="room-footnote">
-            开局时随机定座。众人准备后，由房主开局；换人、改赛制或调假想妖档位后，需重新准备。
-          </p>
-        </main>
-      ) : screen === "game" && view ? (
-        <Game
-          key={me!.userId + ":" + sessionEpoch + ":" + view.matchId}
-          userId={me!.userId}
-          identity={me!.userId + ":" + sessionEpoch}
-          authorized={(c) =>
-            latest.current === c.frame &&
-            binding.current === c.binding &&
-            !!socket.current?.connected &&
-            meRef.current?.userId === me?.userId
-          }
-          view={view}
-          frame={frame!}
-          network={network}
-          binding={binding.current}
-          emit={emit}
-          setError={setError}
-          onHome={() => setScreen("home")}
-          onNew={newRoom}
-          onRematch={room?.hostUserId === me?.userId ? rematch : undefined}
-          onReplay={() => openReplay(view.matchId)}
-          sound={sound}
-          music={music}
-          onToggleSound={toggleSound}
-          onToggleMusic={toggleMusic}
-        />
-      ) : screen === "rules" ? (
-        <Rules onBack={() => setScreen(
-          (beforeRules === "room" || beforeRules === "game")
-            ? room ? (room.matchId ? "game" : "room") : "home"
-            : beforeRules,
-        )} />
-      ) : screen === "account" || screen === "replay" ? (
-        <>
-          {(screen === "account" || replayTarget?.from === "history") && (
-            <AccountPanel
-              hidden={screen !== "account"}
-              key={accountPage}
-              section={profileSection}
-              onSection={setProfileSection}
-              friendsBadge={friendsPending}
-              history={
-                me && !authPaused ? (
-                  <History
-                    key={me.userId + ":" + sessionEpoch}
-                    userId={me.userId}
-                    onReplay={openReplay}
-                  />
-                ) : null
-              }
-              friends={
-                me?.identityKind === "ACCOUNT" &&
-                capabilities?.friends &&
-                !authPaused ? (
-                  <SocialPage
-                    key={me.userId + ":" + sessionEpoch}
-                    snapshot={social.snapshot}
-                    refresh={social.refresh}
-                    stale={social.stale}
-                    error={social.error}
-                    room={
-                      room?.status === "WAITING" && room.hostUserId === me.userId
-                        ? room
-                        : null
-                    }
-                    invitesEnabled={!!capabilities?.friendInvitations}
-                    beforeJoin={leaveFirst}
-                    initialCode={friendFromLink}
-                    onCodeConsumed={consumeFriendLink}
-                    onJoined={async (roomId) => {
-                      const generation = identityGeneration.current;
-                      const current = await api<Me>("/me");
-                      if (generation !== identityGeneration.current) return;
-                      if (current.roomId !== roomId)
-                        throw Error("牌桌有变，请重新查看");
-                      setMe(current);
-                      const joined = await api<Room>("/rooms/" + roomId);
-                      if (generation !== identityGeneration.current) return;
-                      await watch(joined);
-                    }}
-                  />
-                ) : null
-              }
-              socialCapabilities={capabilities ?? {}}
-              onProfileUpdated={async () => {
-                const generation = identityGeneration.current;
-                const updated = await api<Me>("/me");
-                if (generation === identityGeneration.current) {
-                  setMe(updated);
-                  await social.refresh();
+          </main>
+        ) : screen === "home" ? (
+          <Lounge
+            fields={fields}
+            me={me}
+            liveRoom={liveRoom}
+            inMatch={inMatch}
+            busy={busy}
+            controlReady={controlReady}
+            serverTimeOrigin={serverTimeOrigin}
+            capabilities={capabilities}
+            matching={matching}
+            lobby={lobby}
+            onResume={() => setScreen(inMatch ? "game" : "room")}
+            login={login}
+            openAccount={openAccount}
+            newRoom={newRoom}
+            join={join}
+            joinPublic={joinPublic}
+            startMatch={startMatch}
+            cancelMatch={cancelMatch}
+            showRules={showRules}
+          />
+        ) : screen === "room" && room ? (
+          <WaitingRoom
+            key={room.roomId + ":" + room.lobbyGeneration}
+            room={room}
+            userId={me!.userId}
+            disabled={busy || !controlReady || room.status !== "WAITING"}
+            maintenance={!!capabilities?.maintenance}
+            formats={capabilities?.formats}
+            botLevels={capabilities?.botLevels}
+            onInvite={
+              me?.identityKind === "ACCOUNT" && capabilities?.friendInvitations
+                ? () => openAccount("profile", "friends")
+                : undefined
+            }
+            onChange={roomAction}
+            onLeave={() =>
+              run(async () => {
+                const member = room.slots.find((m) => m?.userId === me?.userId);
+                if (!member) return;
+                await mutate("/rooms/" + room.roomId + "/leave", {
+                  lobbyGeneration: room.lobbyGeneration,
+                  waitingMemberId: member.memberId,
+                });
+                if (roomRef.current?.roomId !== room.roomId) return;
+                showRoom(null);
+                setScreen("home");
+              })
+            }
+            onStart={() =>
+              run(async () => {
+                const r = await mutate<{ matchId: string }>(
+                  "/rooms/" + room.roomId + "/start",
+                  {
+                    expectedRoomVersion: room.roomVersion,
+                    lobbyGeneration: room.lobbyGeneration,
+                  },
+                );
+                if (
+                  roomRef.current?.roomId === room.roomId &&
+                  latest.current?.matchId !== r.matchId
+                )
+                  await attach(r.matchId);
+              })
+            }
+          />
+        ) : screen === "game" && view ? (
+          <Game
+            key={me!.userId + ":" + sessionEpoch + ":" + view.matchId}
+            userId={me!.userId}
+            identity={me!.userId + ":" + sessionEpoch}
+            authorized={(c) =>
+              latest.current === c.frame &&
+              binding.current === c.binding &&
+              !!socket.current?.connected &&
+              meRef.current?.userId === me?.userId
+            }
+            view={view}
+            frame={frame!}
+            network={
+              network &&
+              controlReady &&
+              frameBinding.current === binding.current
+            }
+            binding={binding.current}
+            emit={emit}
+            setError={setError}
+            resultError={error}
+            resultBusy={busy || !controlReady}
+            onHome={() => {
+              setError("");
+              setScreen("home");
+            }}
+            onNew={newRoom}
+            onRematch={room?.hostUserId === me?.userId ? rematch : undefined}
+            onReplay={() => openReplay(view.matchId)}
+            sound={sound}
+            music={music}
+            onToggleSound={toggleSound}
+            onToggleMusic={toggleMusic}
+          />
+        ) : screen === "rules" ? (
+          <Rules
+            onBack={() =>
+              setScreen(
+                beforeRules === "room" || beforeRules === "game"
+                  ? room
+                    ? room.matchId
+                      ? "game"
+                      : "room"
+                    : "home"
+                  : beforeRules,
+              )
+            }
+          />
+        ) : screen === "account" || screen === "replay" ? (
+          <>
+            {(screen === "account" || replayTarget?.from === "history") && (
+              <AccountPanel
+                hidden={screen !== "account"}
+                key={accountPage}
+                section={profileSection}
+                onSection={setProfileSection}
+                friendsBadge={friendsPending}
+                history={
+                  me && !authPaused ? (
+                    <History
+                      key={me.userId + ":" + sessionEpoch}
+                      userId={me.userId}
+                      visible={screen === "account"}
+                      onReplay={openReplay}
+                    />
+                  ) : null
                 }
-              }}
-              page={accountPage}
-              setPage={setAccountPage}
-              me={me}
-              capabilities={capabilities?.auth ?? null}
-              needsRelease={!!binding.current && !!(room || me?.roomId)}
-              onRelease={releaseForAuth}
-              onIdentity={authIdentity}
-              onCancel={cancelAccount}
-            />
-          )}
-          {screen === "replay" && replayTarget && (
-            <Replay
-              key={replayTarget.id}
-              matchId={replayTarget.id}
-              initialHandId={replayTarget.handId}
-              backToGame={
-                replayTarget.from === "game" && view?.matchId === replayTarget.id
-              }
-              onBack={() => {
-                if (replayTarget.from === "game" && view?.matchId === replayTarget.id)
-                  setScreen("game");
-                else openAccount("profile", "history");
-              }}
-            />
-          )}
-        </>
-      ) : (
-        <main className="loading">正在推开牌桌的门…</main>
-      )}
+                friends={
+                  me?.identityKind === "ACCOUNT" &&
+                  capabilities?.friends &&
+                  !authPaused ? (
+                    <SocialPage
+                      key={me.userId + ":" + sessionEpoch}
+                      snapshot={social.snapshot}
+                      refresh={social.refresh}
+                      stale={social.stale}
+                      error={social.error}
+                      room={
+                        room?.status === "WAITING" &&
+                        room.hostUserId === me.userId
+                          ? room
+                          : null
+                      }
+                      invitesEnabled={!!capabilities?.friendInvitations}
+                      beforeJoin={confirmTransfer}
+                      initialCode={friendFromLink}
+                      onCodeConsumed={consumeFriendLink}
+                      onJoined={async (roomId) => {
+                        const generation = identityGeneration.current;
+                        const current = await api<Me>("/me");
+                        if (generation !== identityGeneration.current) return;
+                        if (current.roomId !== roomId)
+                          throw Error("牌桌有变，请重新查看");
+                        setMe(current);
+                        const joined = await api<Room>("/rooms/" + roomId);
+                        if (generation !== identityGeneration.current) return;
+                        await watch(joined);
+                      }}
+                    />
+                  ) : null
+                }
+                socialCapabilities={capabilities ?? {}}
+                onProfileUpdated={async () => {
+                  const generation = identityGeneration.current;
+                  const updated = await api<Me>("/me");
+                  if (generation === identityGeneration.current) {
+                    setMe(updated);
+                    await social.refresh();
+                  }
+                }}
+                page={accountPage}
+                setPage={setAccountPage}
+                me={me}
+                capabilities={capabilities?.auth ?? null}
+                needsRelease={!!binding.current && !!(room || me?.roomId)}
+                onRelease={releaseForAuth}
+                onIdentity={authIdentity}
+                onCancel={cancelAccount}
+              />
+            )}
+            {screen === "replay" && replayTarget && (
+              <Replay
+                key={replayTarget.id}
+                bookmarks={bookmarks}
+                matchId={replayTarget.id}
+                initialHandId={replayTarget.handId}
+                backToGame={
+                  replayTarget.from === "game" &&
+                  view?.matchId === replayTarget.id
+                }
+                onBack={() => {
+                  if (
+                    replayTarget.from === "game" &&
+                    view?.matchId === replayTarget.id
+                  )
+                    setScreen("game");
+                  else openAccount("profile", "history");
+                }}
+              />
+            )}
+          </>
+        ) : (
+          <main className="loading">正在推开牌桌的门…</main>
+        )}
       </PageBoundary>
       {screen !== "game" && (
         <footer>

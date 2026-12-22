@@ -326,18 +326,15 @@ function physicalGroups(
         c.source === null ? null : code(c.winningTile) + dir(c.seat, c.source),
       ).find((g: string[]) => g.length === 5) ?? groups;
   }
-  const available = [
-    ...c.tiles,
-    ...(c.source === null
-      ? c.drawn === null
-        ? []
-        : [c.drawn]
-      : [c.winningTile]),
-    ...c.melds.flatMap((m) => m.tiles),
-  ];
-  const result = groups.map((g) =>
-    [...g.slice(1).matchAll(/\d/g)].map((x) => {
-      const n = Number(x[0]);
+  // The scorer marks the winning occurrence with a direction and "!".
+  // Reserve that physical copy even when another group uses the same kind.
+  const concealed = [...c.tiles];
+  const result = groups.map((g, i) => {
+    const meld = declaredGroup(groups, c, i);
+    const available = meld ? [...meld.tiles] : concealed;
+    return [...g.slice(1).matchAll(/(\d)([+_=-]!)?/g)].map((x) => {
+      if (x[2]) return c.winningTile;
+      const n = Number(x[1]);
       const k =
         g[0] === "z"
           ? 26 + n
@@ -345,8 +342,8 @@ function physicalGroups(
       const i = available.findIndex((t) => kind(t) === k);
       if (i < 0) throw new Error("SCORER_TILE_MISMATCH");
       return available.splice(i, 1)[0];
-    }),
-  );
+    });
+  });
   return {
     kind:
       groups.length === 7
@@ -356,6 +353,10 @@ function physicalGroups(
           : "STANDARD",
     groups: result,
   };
+}
+/** The scorer appends declared groups in the hand's original meld order. */
+function declaredGroup(groups: string[], c: ScoreContext, i: number) {
+  return c.melds[i - (groups.length - c.melds.length)];
 }
 function fuBreakdown(
   groups: string[],
@@ -384,7 +385,7 @@ function fuBreakdown(
       digits = g.match(/\d/g) ?? [],
       n = Number(digits[0]);
     if (i === 0) {
-      let value =
+      const value =
         g[0] === "z"
           ? 2 * Number(n === c.round + 1) +
             2 * Number(n === ((c.seat - c.dealer + 4) % 4) + 1) +
@@ -397,15 +398,7 @@ function fuBreakdown(
       if (g[0] === "z" || n === 1 || n === 9) value *= 2;
       if (/^[mpsz](\d)\1\1(?:\1|_!)?$/.test(g)) value *= 2;
       if (digits.length === 4) value *= 4;
-      add(
-        "MELD",
-        value,
-        c.melds.find(
-          (m) =>
-            code(m.tiles[0], false)[0] === g[0] &&
-            (kind(m.tiles[0]) % 9) + 1 === n,
-        )?.meldId ?? null,
-      );
+      add("MELD", value, declaredGroup(groups, c, i)?.meldId ?? null);
     } else if (
       /^[mps]\d\d[+=_-]!\d$/.test(g) ||
       /^[mps](123[+=_-]!|7[+=_-]!89)$/.test(g)

@@ -1,6 +1,7 @@
 import type { Express, Request } from "express";
 import express from "express";
 import { z } from "zod";
+import { transferSchema } from "../lobby.ts";
 import { AuthError } from "../auth/types.ts";
 import type { SocialService, SocialContext } from "./service.ts";
 import {
@@ -145,9 +146,7 @@ export function mountSocialRoutes(
     s.revokeDevices(ctx(r, true), p.currentPassword, null, p.flowId),
   );
   route("get", "/social/snapshot", empty, (r) => s.snapshot(ctx(r)));
-  route("get", "/friends/suggestions", empty, (r) =>
-    s.suggestions(ctx(r)),
-  );
+  route("get", "/friends/suggestions", empty, (r) => s.suggestions(ctx(r)));
   route(
     "post",
     "/friends/lookup",
@@ -187,8 +186,20 @@ export function mountSocialRoutes(
   route("post", "/room-invitations", inviteInputSchema, (r, p) =>
     s.invite(ctx(r, true), p),
   );
+  route(
+    "post",
+    "/room-invitations/:invitationId/accept",
+    versionSchema.extend({ transfer: transferSchema.optional() }),
+    (r, p) =>
+      s.invitationAction(
+        ctx(r, true),
+        z.uuid().parse(r.params.invitationId),
+        "JOINED",
+        p.expectedVersion,
+        p.transfer,
+      ),
+  );
   for (const [path, state] of [
-    ["accept", "JOINED"],
     ["decline", "DECLINED"],
     ["cancel", "CANCELED"],
   ] as const)

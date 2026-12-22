@@ -1,5 +1,5 @@
 // Served exclusively by scripts/verify-table-browser.ts; never part of the app bundle.
-import React, { useState } from "react";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Game } from "../frontend/src/Game";
 import { preferenceKey } from "../frontend/src/table-actions";
@@ -36,6 +36,7 @@ function reset(kind = "draw", preserve = false) {
     f.state.self.decision!.options.push({
       type: "RIICHI_DISCARD",
       tile: 16,
+      waitKinds: [4],
       optionId: "riichi-16",
     });
   if (["call", "ron", "pass"].includes(kind)) {

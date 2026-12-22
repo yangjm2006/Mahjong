@@ -20,7 +20,8 @@
     "auth:migrate": "node --import tsx backend/src/auth/migrate.ts",
     "mail:verify": "node --import tsx scripts/mail-verify.ts",
     "test:table": "node --import tsx --test tests/v42*.test.ts",
-    "test:table:browser": "node --import tsx scripts/verify-table-browser.ts"
+    "test:table:browser": "node --import tsx scripts/verify-table-browser.ts",
+    "test:journey": "node --import tsx scripts/verify-journey-browser.ts"
   },
   "dependencies": {
     "@kobalab/majiang-core": "^1.4.1",

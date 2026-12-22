@@ -1,4 +1,5 @@
 import {
+  isRed,
   kind,
   type MatchView,
   type Meld,
@@ -55,6 +56,50 @@ export function callTiles(option: Option, targetTile: number): number[] {
   return [...(option.consumedTiles ?? []), targetTile].sort(
     (a, b) => kind(a) - kind(b) || a - b,
   );
+}
+
+/** Present equivalent physical copies once without merging red and plain fives.
+ * The representative is always one of the exact server-issued options. */
+export function distinctCalls(options: Option[]): Option[] {
+  const seen = new Set<string>();
+  return options.filter((o) => {
+    if ((o.type !== "CHI" && o.type !== "PON") || !o.consumedTiles) return true;
+    const faces = o.consumedTiles.map((t) => kind(t) * 2 + Number(isRed(t)));
+    const key = o.type + faces.sort((a, b) => a - b).join(",");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** Visible-copy counts include the selected discard and count called tiles once. */
+export function discardPreview(view: MatchView, option: Option | undefined) {
+  if (option?.tile === undefined || !option.waitKinds?.length) return null;
+  const { self, hand, viewerSeat } = view;
+  const visible = new Set([...self.concealedTiles, ...hand.doraIndicators]);
+  if (self.drawnTile !== null) visible.add(self.drawnTile);
+  for (const seat of hand.seats) {
+    for (const d of seat.discards) visible.add(d.tile);
+    for (const m of seat.melds) for (const t of m.tiles) visible.add(t);
+  }
+  const remaining = Array<number>(34).fill(4);
+  for (const tile of visible) remaining[kind(tile)]--;
+  const waits = option.waitKinds.map((k) => ({
+    kind: k,
+    unseen: remaining[k],
+  }));
+  const discarded = [
+    ...hand.seats[viewerSeat].discards.map((d) => d.tile),
+    option.tile,
+  ];
+  return {
+    waits,
+    total: waits.reduce((sum, w) => sum + w.unseen, 0),
+    furiten:
+      self.furiten.temporary ||
+      self.furiten.afterRiichiPass ||
+      discarded.some((t) => option.waitKinds!.includes(kind(t))),
+  };
 }
 
 /** Display order of a meld's tiles, left → right, with the sideways ones marked. */

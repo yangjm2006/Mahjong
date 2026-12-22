@@ -1,4 +1,3 @@
-import React from "react";
 import type { Meld, Seat } from "../../shared/types";
 import { meldDisplay } from "../../shared/game-feedback";
 import { Tile } from "./Tile";

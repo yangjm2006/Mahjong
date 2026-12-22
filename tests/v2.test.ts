@@ -1,3 +1,4 @@
+import { reportPath } from "./report-path.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -27,16 +28,15 @@ import {
   removeMember,
   checkGeneration,
 } from "../backend/src/lobby.ts";
-import { normalizeRoom, backfill } from "../backend/src/migration.ts";
-import { technicalAbort, recoverable } from "../backend/src/recovery.ts";
-import { Store } from "../backend/src/store.ts";
 import {
-  BOT_POLICY_VERSION,
-  APP_VERSION,
-  type Room,
-  type MatchFormat,
-  type HistorySummary,
-} from "../shared/types.ts";
+  normalizeRoom,
+  restoreRoom,
+  backfill,
+} from "../backend/src/migration.ts";
+import { technicalAbort, recoverable } from "../backend/src/recovery.ts";
+import { RoomDirectory } from "../backend/src/room-directory.ts";
+import { Store } from "../backend/src/store.ts";
+import { APP_VERSION, type Room, type MatchFormat } from "../shared/types.ts";
 function game(format: MatchFormat = "HANCHAN") {
   return createGame(
     "room",
@@ -283,6 +283,42 @@ test("V09: legacy metadata stays explicit; unknown version and invalid scores ar
   g.matchResult.finalPoints[0]++;
   assert.throws(() => summarize(g), /INVALID_RESULT/);
 });
+test("history includes all riichi deposits once and repairs old summaries without mutating the ledger", () => {
+  const g = game();
+  for (const p of g.players) {
+    p.riichi = "ESTABLISHED";
+    p.points = 24000;
+  }
+  g.kyotaku = 4000;
+  settle(g, "ABORT_FOUR_RIICHI", []);
+  assert.deepEqual(g.lastResult!.delta, [-1000, 0, 0, 0]);
+  assert.deepEqual(g.lastResult!.handDelta, [-1000, -1000, -1000, -1000]);
+  advanceResult(g);
+  g.players[2].points -= 1000;
+  g.kyotaku += 1000;
+  settle(g, "ABORT_FOUR_WINDS", []);
+  g.status = "ABORTED";
+  g.finishedAt = Date.now();
+  const summary = summarize(g)!;
+  assert.deepEqual(
+    summary.hands.map((h) => h.delta),
+    [
+      [-1000, -1000, -1000, -1000],
+      [0, 0, -1000, 0],
+    ],
+  );
+  const previous = structuredClone(summary);
+  previous.hands[0].delta = [-1000, 0, 0, 0];
+  previous.hands[1].delta = [0, 0, 0, 0];
+  assert.deepEqual(publicSummary(previous, "user0").hands, summary.hands);
+  assert.deepEqual(previous.hands[1].delta, [0, 0, 0, 0]);
+  assert.deepEqual(g.lastResult!.delta, [0, 0, 0, 0]);
+  previous.hands[1].handIndex = 4;
+  assert.deepEqual(
+    publicSummary(previous, "user0").hands[1].delta,
+    [0, 0, 0, 0],
+  );
+});
 test("Q04: corrupted tiles abort safely, preserve source, no false result, no running window", () => {
   const g = game();
   g.wall.push(g.wall[0]);
@@ -298,11 +334,9 @@ test("Q04: corrupted tiles abort safely, preserve source, no false result, no ru
 });
 test("V03/V04/V09: indexed pagination, ties, filters, frozen membership, stats, repeatable migration and atomic rollback", async () => {
   const dir = mkdtempSync(join(tmpdir(), "mj-v2-"));
-  const old = process.env.SQLITE_PATH;
-  process.env.SQLITE_PATH = join(dir, "db.sqlite");
   const store = new Store();
   try {
-    await store.open();
+    await store.open({ sqlitePath: join(dir, "db.sqlite") });
     await store.initV2();
     const at = Date.now();
     const source = finish("legacy") as any;
@@ -440,7 +474,7 @@ test("V03/V04/V09: indexed pagination, ties, filters, frozen membership, stats, 
     }
     const p95 = (x: number[]) => x.sort((a, b) => a - b)[94];
     writeFileSync(
-      "reports/v41-query-benchmark.json",
+      reportPath("v41-query-benchmark.json"),
       JSON.stringify(
         {
           at: new Date().toISOString(),
@@ -460,8 +494,63 @@ test("V03/V04/V09: indexed pagination, ties, filters, frozen membership, stats, 
     assert(p95(statsMs) < 2000);
   } finally {
     await store.close();
-    if (old === undefined) delete process.env.SQLITE_PATH;
-    else process.env.SQLITE_PATH = old;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("restart leaves clean archives untouched and never extends an existing rematch grace period", () => {
+  const r = room();
+  assert.equal(restoreRoom(r, 1000), true);
+  assert.equal(restoreRoom(r, 2000), false);
+  assert.deepEqual(r.offlineSince, {});
+  Reflect.deleteProperty(r, "visibility");
+  assert.equal(restoreRoom(r, 3000), true);
+  assert.equal(r.visibility, "PRIVATE");
+  openRematch(r, 4000);
+  delete r.offlineSince.user0;
+  assert.equal(restoreRoom(r, 5000), true);
+  assert.equal(r.offlineSince.user0, 5000);
+  assert.equal(restoreRoom(r, 12000), false);
+  assert.equal(r.offlineSince.user0, 5000);
+});
+
+test("room directory excludes archived seats and tracks rematch expiry across rejoin and transfer", () => {
+  const finished = room();
+  const rooms = new RoomDirectory([finished]);
+  assert.equal(rooms.current("user0"), null);
+  assert.equal(rooms.invited(finished.inviteCode), finished);
+  const lobby = structuredClone(finished);
+  lobby.visibility = "PUBLIC";
+  lobby.slots[0]!.connected = false;
+  lobby.slots[1]!.connected = false;
+  openRematch(lobby, 1000);
+  assert.equal(rooms.put(lobby), finished);
+  assert.deepEqual([...rooms.listed()], [lobby]);
+  assert.equal(rooms.current("user0"), lobby);
+  assert.deepEqual([...rooms.expiredRematches(30_999)], []);
+  assert.deepEqual([...rooms.expiredRematches(31_000)], ["room"]);
+  const back = structuredClone(lobby);
+  back.slots[0]!.connected = true;
+  delete back.offlineSince.user0;
+  back.offlineSince.user1 = 2000;
+  rooms.put(back);
+  assert.deepEqual([...rooms.expiredRematches(31_000)], []);
+  assert.deepEqual([...rooms.expiredRematches(32_000)], ["room"]);
+  const started = structuredClone(back);
+  started.status = "PLAYING";
+  rooms.put(started);
+  assert.equal(rooms.current("user0"), started);
+  assert.deepEqual([...rooms.expiredRematches(33_000)], []);
+  assert.deepEqual([...rooms.listed()], []);
+  const other = {
+    ...structuredClone(started),
+    roomId: "next",
+    inviteCode: "DEF456",
+  };
+  rooms.put(other);
+  rooms.put(finished);
+  assert.equal(rooms.current("user0"), other);
+  assert.equal(rooms.invited("ABC123"), finished);
+  assert.equal(rooms.invited("DEF456"), other);
+  assert.equal(rooms.invited("unknown"), undefined);
 });

@@ -25,3 +25,6 @@ export const resultNames: Record<string, string> = {
   ABORT_FOUR_KANS: "四杠散了",
   ABORT_TRIPLE_RON: "三家和",
 };
+
+export const signedPoints = (n: number) =>
+  `${n > 0 ? "+" : ""}${n.toLocaleString()}`;

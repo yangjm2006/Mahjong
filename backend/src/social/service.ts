@@ -7,19 +7,19 @@ import { AuthError, type Identity } from "../auth/types.ts";
 import { mac } from "../auth/crypto.ts";
 import {
   AVATARS,
-  DEFAULT_AVATAR,
   uidSchema,
   profileUpdateSchema,
   uploadedAvatarSchema,
   type SocialCapabilities,
   type SocialProfile,
+  type SocialPerson,
   type SocialSnapshot,
   type PresenceStatus,
   type FriendRequest,
   type RoomInvitation,
 } from "../../../shared/social.ts";
-import type { Room, Member } from "../../../shared/types.ts";
-import { seatMember } from "../lobby.ts";
+import type { Room, Member, SeatTransfer } from "../../../shared/types.ts";
+import { departureFor, seatMember } from "../lobby.ts";
 const MIN = 60000,
   HOUR = 60 * MIN,
   DAY = 24 * HOUR;
@@ -49,6 +49,8 @@ interface Hooks {
   roomChanged: (room: Room) => void;
   reloadRooms: () => Promise<void>;
   connected: (userId: string) => boolean;
+  ratingOf: (userId: string) => number;
+  roomStatus: (userId: string) => Room["status"] | undefined;
   notify: (
     userId: string,
     data: {
@@ -126,8 +128,7 @@ export class SocialService {
     };
   }
   private enabled(name: keyof SocialCapabilities) {
-    if (!this.capabilities()[name])
-      error("FEATURE_DISABLED", "暂不可用", 503);
+    if (!this.capabilities()[name]) error("FEATURE_DISABLED", "暂不可用", 503);
   }
   private async actor(tx: Sql, ctx: Pick<SocialContext, "tokenHash">) {
     const identity = this.auth.resolveHash(ctx.tokenHash);
@@ -551,10 +552,7 @@ export class SocialService {
       async (tx, s, w) => {
         this.enabled("profileEditing");
         if (await this.occupied(tx, s.userId))
-          error(
-            "PROFILE_CHANGE_IN_ROOM",
-            "在房间或对局中时，暂不能换头像",
-          );
+          error("PROFILE_CHANGE_IN_ROOM", "在房间或对局中时，暂不能换头像");
         const old = await tx.one(
           "SELECT p.profile_version,u.display_name FROM social_profiles p JOIN auth_users u ON u.user_id=p.user_id WHERE p.user_id=?",
           [s.userId],
@@ -634,10 +632,7 @@ export class SocialService {
     },
   ) {
     if (await this.occupied(tx, s.userId))
-      error(
-        "PROFILE_CHANGE_IN_ROOM",
-        "在房间或对局中时，暂不能改资料",
-      );
+      error("PROFILE_CHANGE_IN_ROOM", "在房间或对局中时，暂不能改资料");
     const old = await tx.one(
       "SELECT p.*,u.display_name FROM social_profiles p JOIN auth_users u ON u.user_id=p.user_id WHERE p.user_id=?",
       [s.userId],
@@ -715,72 +710,67 @@ export class SocialService {
     });
   }
   async sendRequest(ctx: SocialContext, uid: number) {
-    return this.mutate(
-      ctx,
-      "REQUEST_SEND",
-      { uid },
-      async (tx, s, w) => {
-        const other = await this.target(tx, uid, s.userId);
-        await this.expire(tx, w, other);
-        if (other === s.userId) error("SELF_NOT_ALLOWED", "这是你的账号");
-        const key = pair(s.userId, other);
-        if (await this.friends(tx, s.userId, other))
-          return { alreadyFriends: true };
-        const existing = await tx.one(
-          "SELECT * FROM friend_requests WHERE pair_key=? AND state='PENDING'",
-          [key],
-        );
-        if (existing) {
-          // Both sides want it: adding someone who already asked you accepts their request.
-          if (existing.recipient_id === s.userId) {
-            await this.acceptPending(tx, existing, w);
-            return {
-              requestId: existing.request_id,
-              state: "ACCEPTED",
-              becameFriends: true,
-              version: Number(existing.version) + 1,
-            };
-          }
+    return this.mutate(ctx, "REQUEST_SEND", { uid }, async (tx, s, w) => {
+      const other = await this.target(tx, uid, s.userId);
+      await this.expire(tx, w, other);
+      if (other === s.userId) error("SELF_NOT_ALLOWED", "这是你的账号");
+      const key = pair(s.userId, other);
+      if (await this.friends(tx, s.userId, other))
+        return { alreadyFriends: true };
+      const existing = await tx.one(
+        "SELECT * FROM friend_requests WHERE pair_key=? AND state='PENDING'",
+        [key],
+      );
+      if (existing) {
+        // Both sides want it: adding someone who already asked you accepts their request.
+        if (existing.recipient_id === s.userId) {
+          await this.acceptPending(tx, existing, w);
           return {
             requestId: existing.request_id,
-            state: "PENDING",
-            incoming: false,
-            version: Number(existing.version),
+            state: "ACCEPTED",
+            becameFriends: true,
+            version: Number(existing.version) + 1,
           };
         }
-        await this.cooldown(tx, "pair:" + key);
-        await this.cooldown(tx, "sender:" + key + ":" + s.userId);
-        if (
-          (await this.count(tx, "friend_requests", s.userId)) >=
-            this.limits.pendingRequests ||
-          (await this.count(tx, "friend_requests", other, "recipient_id")) >=
-            this.limits.pendingRequests
-        )
-          error("REQUEST_LIMIT_REACHED", "待处理申请已达上限");
-        if ((await this.friendCount(tx, s.userId)) >= this.limits.friends)
-          error("FRIEND_LIMIT_REACHED", "好友数量已达上限");
-        await this.limit(
-          tx,
-          "request-hour:" + s.userId,
-          HOUR,
-          this.limits.requestHour,
-        );
-        await this.limit(
-          tx,
-          "request-day:" + s.userId,
-          DAY,
-          this.limits.requestDay,
-        );
-        const id = randomUUID();
-        await tx.query(
-          "INSERT INTO friend_requests(request_id,pair_key,sender_id,recipient_id,state,created_at,expires_at,version) VALUES(?,?,?,?,'PENDING',?,?,1)",
-          [id, key, s.userId, other, this.now(), this.now() + 7 * DAY],
-        );
-        w.changed.add(s.userId);
-        w.changed.add(other);
-        return { requestId: id, state: "PENDING", version: 1 };
-      },
-    );
+        return {
+          requestId: existing.request_id,
+          state: "PENDING",
+          incoming: false,
+          version: Number(existing.version),
+        };
+      }
+      await this.cooldown(tx, "pair:" + key);
+      await this.cooldown(tx, "sender:" + key + ":" + s.userId);
+      if (
+        (await this.count(tx, "friend_requests", s.userId)) >=
+          this.limits.pendingRequests ||
+        (await this.count(tx, "friend_requests", other, "recipient_id")) >=
+          this.limits.pendingRequests
+      )
+        error("REQUEST_LIMIT_REACHED", "待处理申请已达上限");
+      if ((await this.friendCount(tx, s.userId)) >= this.limits.friends)
+        error("FRIEND_LIMIT_REACHED", "好友数量已达上限");
+      await this.limit(
+        tx,
+        "request-hour:" + s.userId,
+        HOUR,
+        this.limits.requestHour,
+      );
+      await this.limit(
+        tx,
+        "request-day:" + s.userId,
+        DAY,
+        this.limits.requestDay,
+      );
+      const id = randomUUID();
+      await tx.query(
+        "INSERT INTO friend_requests(request_id,pair_key,sender_id,recipient_id,state,created_at,expires_at,version) VALUES(?,?,?,?,'PENDING',?,?,1)",
+        [id, key, s.userId, other, this.now(), this.now() + 7 * DAY],
+      );
+      w.changed.add(s.userId);
+      w.changed.add(other);
+      return { requestId: id, state: "PENDING", version: 1 };
+    });
   }
   async requestAction(
     ctx: SocialContext,
@@ -1054,16 +1044,29 @@ export class SocialService {
       return { invitationId: id, state: "PENDING", version: 1 };
     });
   }
+  private async saveRoom(tx: Sql, room: Room, w: Work) {
+    await this.reconcileRoom(tx, room);
+    await tx.query(
+      "UPDATE documents SET payload=?,updated_at=" +
+        (tx.postgres ? "CURRENT_TIMESTAMP" : "?") +
+        " WHERE kind='room' AND id=?",
+      tx.postgres
+        ? [JSON.stringify(room), room.roomId]
+        : [JSON.stringify(room), this.now(), room.roomId],
+    );
+    w.rooms.push(room);
+  }
   async invitationAction(
     ctx: SocialContext,
     id: string,
     action: "JOINED" | "DECLINED" | "CANCELED",
     version: number,
+    transfer?: SeatTransfer,
   ) {
     return this.mutate(
       ctx,
       "INVITE_" + action,
-      { id, version },
+      { id, version, ...(transfer ? { transfer } : {}) },
       async (tx, s, w) => {
         const i = await tx.one(
           "SELECT * FROM room_invitations WHERE invitation_id=?",
@@ -1099,7 +1102,7 @@ export class SocialService {
         }
         if (action === "JOINED") {
           const occupied = await this.occupied(tx, s.userId);
-          if (occupied && occupied.roomId !== room.roomId)
+          if (occupied && occupied.roomId !== room.roomId && !transfer)
             error("ALREADY_IN_ROOM", "你还有未结束的房间，请先自行处理");
           if (!room.slots.some((m) => m?.userId === s.userId)) {
             const slot = room.slots.indexOf(null);
@@ -1116,6 +1119,15 @@ export class SocialService {
                 new AuthError("ROOM_FULL", "房间已满，请房主重新邀请", 409),
               );
             }
+            if (transfer) {
+              const previous =
+                departureFor(occupied, s.userId, transfer) ??
+                error(
+                  "LOBBY_GENERATION_CONFLICT",
+                  "原来的牌桌有变，请回桌查看",
+                );
+              await this.saveRoom(tx, previous, w);
+            }
             const p = await this.person(tx, s.userId);
             const member: Member = {
               memberId: randomUUID(),
@@ -1125,18 +1137,11 @@ export class SocialService {
               participantKind: "HUMAN",
               ready: false,
               connected: this.hooks.connected(s.userId),
+              rating: this.hooks.ratingOf(s.userId),
               botLevel: null,
             };
             seatMember(room, slot, member, this.now());
-            await tx.query(
-              "UPDATE documents SET payload=?,updated_at=" +
-                (this.store.pool ? "CURRENT_TIMESTAMP" : "?") +
-                " WHERE kind='room' AND id=?",
-              this.store.pool
-                ? [JSON.stringify(room), room.roomId]
-                : [JSON.stringify(room), this.now(), room.roomId],
-            );
-            w.rooms.push(room);
+            await this.saveRoom(tx, room, w);
           }
         }
         await this.finish(
@@ -1156,6 +1161,32 @@ export class SocialService {
       },
     );
   }
+  /** A snapshot contains at most 200 friends, 50 requests and 20 invitations
+   * per direction. Fetch contacts and enforce blocks in one bounded query. */
+  private async visiblePeople(tx: Sql, actor: string, ids: Set<string>) {
+    const people = new Map<string, SocialPerson>();
+    if (!ids.size) return people;
+    const placeholders = Array.from(ids, () => "?").join(",");
+    const rows = await tx.rows(
+      `SELECT p.user_id, p.uid, p.avatar_id, u.display_name
+         FROM social_profiles p JOIN auth_users u ON u.user_id=p.user_id
+        WHERE p.user_id IN (${placeholders})
+          AND NOT EXISTS (
+            SELECT 1 FROM blocks b
+             WHERE (b.blocker_id=? AND b.blocked_id=p.user_id)
+                OR (b.blocker_id=p.user_id AND b.blocked_id=?)
+          )`,
+      [...ids, actor, actor],
+    );
+    for (const row of rows)
+      people.set(row.user_id, {
+        uid: Number(row.uid),
+        displayName: row.display_name,
+        avatarId: row.avatar_id,
+      });
+    return people;
+  }
+
   async snapshot(ctx: SocialContext): Promise<SocialSnapshot> {
     this.enabled("friends");
     return this.hooks.serialize(async () => {
@@ -1164,31 +1195,39 @@ export class SocialService {
         const s = await this.actor(tx, ctx),
           w: Work = { changed, rooms: [], authChanged: false };
         await this.expire(tx, w, s.userId);
-        for (const i of await tx.rows(
-          "SELECT * FROM room_invitations WHERE state='PENDING' AND (sender_id=? OR recipient_id=?)",
+        const requests = await tx.rows(
+          "SELECT * FROM friend_requests WHERE state='PENDING' AND (sender_id=? OR recipient_id=?) ORDER BY created_at,request_id",
           [s.userId, s.userId],
-        ))
-          if (!(await this.validInvitation(tx, i)))
-            await this.finish(
-              tx,
-              "room_invitations",
-              "invitation_id",
-              i.invitation_id,
-              "INVALIDATED",
-              w,
-            );
-        for (const id of changed) await this.bump(tx, id);
-        const friends = [];
-        for (const r of await tx.rows(
+        );
+        const invitations = await tx.rows(
+          "SELECT * FROM room_invitations WHERE state='PENDING' AND (sender_id=? OR recipient_id=?) ORDER BY created_at,invitation_id",
+          [s.userId, s.userId],
+        );
+        const pairs = await tx.rows(
           "SELECT low_id,high_id FROM friendships WHERE low_id=? OR high_id=?",
           [s.userId, s.userId],
-        )) {
-          const id = r.low_id === s.userId ? r.high_id : r.low_id;
-          if (!(await this.blocked(tx, s.userId, id)))
-            friends.push({
-              ...(await this.person(tx, id)),
-              status: await this.presence(tx, id),
-            });
+        );
+        const friendsById = pairs.map((r) =>
+          String(r.low_id === s.userId ? r.high_id : r.low_id),
+        );
+        const ids = new Set(friendsById);
+        for (const row of [...requests, ...invitations]) {
+          ids.add(row.sender_id);
+          ids.add(row.recipient_id);
+        }
+        const people = await this.visiblePeople(tx, s.userId, ids);
+        // All room commits and social snapshots enter the same serial queue.
+        // Presence uses the committed room index. Writes still check the DB.
+        const online = new Set<string>();
+        if (friendsById.length)
+          for (const c of this.connections.values())
+            if (ids.has(c.userId) && this.auth.resolveHash(c.hash))
+              online.add(c.userId);
+        const friends = [];
+        for (const id of friendsById) {
+          const profile = people.get(id);
+          if (profile)
+            friends.push({ ...profile, status: this.presence(id, online) });
         }
         const order = { WAITING: 0, ONLINE: 1, PLAYING: 2, OFFLINE: 3 };
         friends.sort(
@@ -1199,18 +1238,16 @@ export class SocialService {
               .localeCompare(b.displayName.normalize("NFC")) ||
             a.uid - b.uid,
         );
-        const requests = await tx.rows(
-          "SELECT * FROM friend_requests WHERE state='PENDING' AND (sender_id=? OR recipient_id=?) ORDER BY created_at,request_id",
-          [s.userId, s.userId],
-        );
         const receivedRequests: FriendRequest[] = [],
           sentRequests: FriendRequest[] = [];
         for (const r of requests) {
-          if (await this.blocked(tx, r.sender_id, r.recipient_id)) continue;
+          const sender = people.get(r.sender_id),
+            recipient = people.get(r.recipient_id);
+          if (!sender || !recipient) continue;
           const item = {
             requestId: r.request_id,
-            sender: await this.person(tx, r.sender_id),
-            recipient: await this.person(tx, r.recipient_id),
+            sender,
+            recipient,
             createdAt: Number(r.created_at),
             expiresAt: Number(r.expires_at),
             version: Number(r.version),
@@ -1222,16 +1259,26 @@ export class SocialService {
         }
         const receivedInvitations: RoomInvitation[] = [],
           sentInvitations: RoomInvitation[] = [];
-        for (const i of await tx.rows(
-          "SELECT * FROM room_invitations WHERE state='PENDING' AND (sender_id=? OR recipient_id=?) ORDER BY created_at,invitation_id",
-          [s.userId, s.userId],
-        )) {
+        for (const i of invitations) {
           const room = await this.validInvitation(tx, i);
-          if (!room) continue;
+          if (!room) {
+            await this.finish(
+              tx,
+              "room_invitations",
+              "invitation_id",
+              i.invitation_id,
+              "INVALIDATED",
+              w,
+            );
+            continue;
+          }
+          const sender = people.get(i.sender_id),
+            recipient = people.get(i.recipient_id);
+          if (!sender || !recipient) continue;
           const item = {
             invitationId: i.invitation_id,
-            sender: await this.person(tx, i.sender_id),
-            recipient: await this.person(tx, i.recipient_id),
+            sender,
+            recipient,
             createdAt: Number(i.created_at),
             expiresAt: Number(i.expires_at),
             version: Number(i.version),
@@ -1244,6 +1291,7 @@ export class SocialService {
             : sentInvitations
           ).push(item);
         }
+        for (const id of changed) await this.bump(tx, id);
         const revision = Number(
           (
             await tx.one(
@@ -1278,20 +1326,19 @@ export class SocialService {
       (c) => c.userId === userId && this.auth.resolveHash(c.hash),
     );
   }
-  private async presence(tx: Sql, userId: string): Promise<PresenceStatus> {
+  private presence(
+    userId: string,
+    active: ReadonlySet<string>,
+  ): PresenceStatus {
     const grace = this.grace.get(userId),
       online =
-        this.active(userId) ||
+        active.has(userId) ||
         (grace &&
           grace.until > this.now() &&
           grace.hashes.some((h) => !!this.auth.resolveHash(h)));
     if (!online) return "OFFLINE";
-    const room = await this.occupied(tx, userId);
-    return room?.status === "WAITING"
-      ? "WAITING"
-      : room?.status === "PLAYING"
-        ? "PLAYING"
-        : "ONLINE";
+    const status = this.hooks.roomStatus(userId);
+    return status === "WAITING" || status === "PLAYING" ? status : "ONLINE";
   }
   connect(connectionId: string, identity: Identity) {
     this.connections.set(connectionId, {

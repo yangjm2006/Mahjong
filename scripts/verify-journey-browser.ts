@@ -1,0 +1,650 @@
+// Exercise the built client and the real API with a disposable SQLite database.
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { avatarPNG } from "../tests/avatar-fixture.ts";
+import { fixture } from "../tests/social-fixture.ts";
+
+const moduleName = process.env.PLAYWRIGHT_MODULE ?? "playwright";
+const browserName = process.env.JOURNEY_BROWSER ?? "chromium";
+assert(browserName === "chromium" || browserName === "webkit");
+const engine = (await import(moduleName))[browserName];
+const touch = process.env.JOURNEY_TOUCH === "1";
+const staticDir = resolve(process.env.STATIC_DIR ?? "dist");
+assert(existsSync(join(staticDir, "index.html")), "先执行 pnpm build");
+const reportDir = resolve(
+  process.env.REPORT_DIR ?? mkdtempSync(join(tmpdir(), "mj-journey-")),
+);
+mkdirSync(reportDir, { recursive: true });
+const host = "127.0.0.1";
+const probe = createServer().listen(0, host);
+await once(probe, "listening");
+const address = probe.address();
+assert(address && typeof address === "object");
+const port = String(address.port);
+const origin = "http://" + host + ":" + port;
+await new Promise<void>((done) => probe.close(() => done()));
+const browser = await engine.launch({
+  ...(browserName === "chromium" ? { channel: "chrome" } : {}),
+  headless: true,
+});
+const context = await browser.newContext({ locale: "zh-CN", hasTouch: touch });
+const page = await context.newPage();
+page.setDefaultTimeout(12000);
+const accounts = await fixture(undefined, Date.now());
+await accounts.store.close();
+let server: ChildProcess | undefined;
+let serverOutput = "";
+async function start() {
+  server = spawn(
+    process.execPath,
+    ["--import", "tsx", "backend/src/server.ts"],
+    {
+      env: {
+        PATH: process.env.PATH,
+        NODE_ENV: "test",
+        FAST_TEST: "1",
+        HOST: host,
+        PORT: port,
+        PUBLIC_ORIGIN: origin,
+        STATIC_DIR: staticDir,
+        DATABASE_URL: "",
+        SQLITE_PATH: accounts.path,
+        EMAIL_VERIFICATION_ENABLED: "false",
+        AUTH_ENABLED: "true",
+        SESSION_SECRET: accounts.auth.config.requestSecret,
+        MAIL_ENVIRONMENT: "preview",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  server.stdout!.on("data", (b) => (serverOutput += b));
+  server.stderr!.on("data", (b) => (serverOutput += b));
+  for (let i = 0; i < 200; ++i) {
+    if (server.exitCode !== null) break;
+    if (
+      await fetch(origin + "/healthz").then(
+        (r) => r.ok,
+        () => false,
+      )
+    )
+      return;
+    await delay(50);
+  }
+  throw Error(serverOutput.slice(-2000));
+}
+async function stop() {
+  if (!server || server.exitCode !== null || server.signalCode) return;
+  const exit = once(server, "exit");
+  server.kill("SIGTERM");
+  await exit;
+}
+const failures: string[] = [];
+const steps: string[] = [];
+const threeAssets = new Set<string>();
+const snapshots: Array<{
+  page: string;
+  width: number;
+  height: number;
+  contentHeight: number;
+}> = [];
+function checked(label: string) {
+  console.log("✓", label);
+  steps.push(label);
+}
+page.on("pageerror", (e: Error) => failures.push(e.stack ?? e.message));
+page.on("request", (req: { url(): string }) => {
+  const asset = new URL(req.url()).pathname.match(
+    /\/assets\/(three-core|three-webgl|Table3D)-[^/]+\.js$/,
+  );
+  if (asset) threeAssets.add(asset[1]);
+});
+const button = (name: string) =>
+  page.getByRole("button", { name, exact: true });
+const click = (name: string) => button(name).click();
+const wait = (selector: string) =>
+  page.locator(selector).first().waitFor({ state: "visible" });
+const roomCode = () => page.locator(".room-invite strong").innerText();
+async function snapshot(stage: string, width: number, height: number) {
+  await page.setViewportSize({ width, height });
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    window.scrollTo(0, 0);
+    await new Promise((done) =>
+      requestAnimationFrame(() => requestAnimationFrame(done)),
+    );
+  });
+  const { scrollWidth, scrollHeight } = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    scrollHeight: document.documentElement.scrollHeight,
+  }));
+  const name = stage + "-" + width;
+  await page.screenshot({
+    path: join(reportDir, name + ".png"),
+    fullPage: true,
+    animations: "disabled",
+  });
+  snapshots.push({ page: stage, width, height, contentHeight: scrollHeight });
+  assert(
+    scrollWidth <= width + 1,
+    name + " 横向溢出 " + (scrollWidth - width) + "px",
+  );
+  if (stage === "room" || stage === "empty") {
+    const box = await button("开局").boundingBox();
+    assert(
+      box && box.y + box.height <= height,
+      name + " 开局按钮超出首屏 " + JSON.stringify(box),
+    );
+  }
+}
+async function restartAt(selector: string) {
+  const inGame = selector === ".hand-panel";
+  const connected = inGame
+    ? ".topline-status .status-dot.on"
+    : '.status-dot[aria-label="已连接"]';
+  const disconnected = inGame
+    ? page.locator(".topline-status").filter({ hasText: "重连中" }).waitFor()
+    : wait(".connection-notice");
+  await stop();
+  await disconnected;
+  if (inGame) assert(await button("交给假想妖托管").isDisabled());
+  const restored = page.waitForResponse(/\/api\/v2\/rooms\/[^/]+$/);
+  await start();
+  await restored;
+  await wait(connected);
+  await page.locator(".connection-notice").waitFor({ state: "hidden" });
+  await delay(300);
+  await wait(selector);
+}
+
+async function checkFriends() {
+  async function client(i: number) {
+    const profile = await browser.newContext({
+      locale: "zh-CN",
+      hasTouch: touch,
+      viewport: { width: 390, height: 844 },
+    });
+    // Both cookies belong to synthetic accounts in this script's own test DB.
+    await profile.addCookies([
+      {
+        name: "mj_session",
+        value: accounts.users[i].token,
+        url: origin,
+        httpOnly: true,
+      },
+    ]);
+    const tab = await profile.newPage();
+    tab.setDefaultTimeout(10000);
+    tab.on("pageerror", (e: Error) => failures.push(e.stack ?? e.message));
+    await tab.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { value: undefined });
+      Object.defineProperty(navigator, "share", { value: undefined });
+    });
+    const click = (name: string) =>
+      tab.getByRole("button", { name, exact: true }).click();
+    const pending = () =>
+      tab
+        .locator(".social-tabs")
+        .getByText(/待处理.*1/)
+        .click();
+    const code = () => tab.locator(".room-invite strong").innerText();
+    return { tab, click, pending, code, close: () => profile.close() };
+  }
+  const a = await client(0),
+    b = await client(1);
+  try {
+    await a.tab.goto(origin);
+    await a.click("个人信息");
+    await a.click("编辑资料");
+    const name = a.tab.locator(".profile-editor input");
+    const nickname = "雪夜里的一盏灯🀄";
+    await name.fill(nickname);
+    await a.click("上传照片");
+    await a.tab.getByLabel("选择头像照片").setInputFiles({
+      name: "fixture.png",
+      mimeType: "image/png",
+      buffer: avatarPNG(12),
+    });
+    await a.click("用这张做头像");
+    assert.equal(await name.inputValue(), nickname);
+    await a.click("保存");
+    await a.tab
+      .locator(".identity-name")
+      .filter({ hasText: nickname })
+      .waitFor();
+    const avatar = a.tab.locator(".account-entry img");
+    await avatar.evaluate((img: HTMLImageElement) => img.decode());
+    assert.match(await avatar.getAttribute("src"), /avatars\/upload_/);
+    await a.click("编辑资料");
+    assert(await name.isDisabled());
+    await a.click("取消");
+    checked("正式账号本机裁剪并上传头像，保留未提交的昵称，改名冷却生效");
+    await a.tab.locator(".profile-tabs").getByText("好友").click();
+    await a.click("分享好友链接");
+    const link = await a.tab.locator(".my-uid input[readonly]").inputValue();
+    assert.equal(link, origin + "/?friend=" + accounts.uids[0]);
+    await b.tab.goto(link);
+    const input = b.tab.locator(".friend-lookup input");
+    assert.equal(await input.inputValue(), String(accounts.uids[0]));
+    await b.tab.locator(".social-card").getByText(nickname).waitFor();
+    assert(!b.tab.url().includes("friend="));
+    // Return an error for the earlier search only after a newer search completed.
+    let release!: () => void;
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    await b.tab.route(
+      "**/friends/lookup",
+      async (route: any) => {
+        await held;
+        await route.fulfill({
+          status: 404,
+          json: { error: { code: "NOT_FOUND", message: "过期的查询结果" } },
+        });
+      },
+      { times: 1 },
+    );
+    const sent = b.tab.waitForRequest(/\/friends\/lookup$/);
+    await input.fill("999999999999999");
+    await b.click("查找");
+    await sent;
+    await input.fill(link);
+    await b.tab.locator(".social-card").getByText(nickname).waitFor();
+    release();
+    await delay(100);
+    assert.equal(await b.tab.getByText("过期的查询结果").count(), 0);
+    await b.click("加为好友");
+    await a.pending();
+    await a.click("同意");
+    await b.tab.getByText("已经是好友", { exact: true }).waitFor();
+    checked("手动分享与粘贴好友链接，旧查询晚到不覆盖新结果，好友关系双向更新");
+    for (const user of [a, b]) {
+      await user.click("首页");
+      await user.click("点灯开桌");
+      await user.tab.locator(".room-invite").waitFor();
+    }
+    const target = await a.code(),
+      source = await b.code();
+    assert.notEqual(source, target);
+    await a.click("邀请好友");
+    await a.click("邀请入座");
+    await b.click("邀请好友");
+    await b.pending();
+    await b.click("入座");
+    await b.tab.locator(".leave-dialog").waitFor();
+    await b.tab.keyboard.press("Escape");
+    await b.click("返回");
+    assert.equal(await b.code(), source);
+    await b.click("邀请好友");
+    await b.pending();
+    await b.click("入座");
+    await b.click("离开，去新的一桌");
+    assert.equal(await b.code(), target);
+    await a.click("返回");
+    for (const user of [a, b]) {
+      await user.tab.locator(".seat-card.occupied").nth(1).waitFor();
+      assert.equal(await user.tab.locator(".seat-card.occupied").count(), 2);
+      assert.equal(await user.tab.locator(".seat-card .tail-badge").count(), 2);
+      assert(
+        await user.tab.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      );
+    }
+    await b.tab.screenshot({
+      path: join(reportDir, "friends-390.png"),
+      fullPage: true,
+    });
+    checked("两位正式账号分桌就座，取消邀请保留原桌，确认后双方同步到同一张桌");
+  } catch (error) {
+    for (const [name, user] of [
+      ["sender", a],
+      ["recipient", b],
+    ] as const) {
+      await user.tab.screenshot({
+        path: join(reportDir, name + "-failure.png"),
+        fullPage: true,
+      });
+    }
+    throw error;
+  } finally {
+    await Promise.all([a.close(), b.close()]);
+  }
+}
+try {
+  await start();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined });
+  });
+  const documentResponse = await page.goto(origin);
+  assert.equal(documentResponse.headers()["cache-control"], "no-cache");
+  const script = await page
+    .locator("script[type=module][src]")
+    .getAttribute("src");
+  const asset = await fetch(new URL(script, origin), { method: "HEAD" });
+  assert.match(asset.headers.get("cache-control") ?? "", /immutable/);
+  const missing = await fetch(origin + "/assets/stale-chunk.js");
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get("cache-control"), "no-store");
+  const unknown = await fetch(origin + "/api/v2/unknown");
+  assert.equal(unknown.status, 404);
+  assert.equal((await unknown.json()).error.code, "NOT_FOUND");
+  checked(
+    "入口可重新校验，带版本的资源可长期缓存，缺失资源和未知接口正确返回 404",
+  );
+  await wait("#nickname");
+  await snapshot("welcome", 1440, 920);
+  await snapshot("welcome", 390, 844);
+  await page.locator("#nickname").fill("🀄".repeat(16));
+  assert(await button("入座").isEnabled());
+  assert.equal(await page.locator("#nickname").inputValue(), "🀄".repeat(16));
+  await page.locator("#nickname").fill("🀄".repeat(17));
+  assert(await button("入座").isDisabled());
+  assert.match(await page.locator("#nickname-hint").innerText(), /16/);
+  checked("表情昵称按字符计数，16 字可入座，超长有提示");
+  await page.locator("#nickname").fill("冬夜里的松树与白雪");
+  await click("入座");
+  await wait(".public-empty");
+  await snapshot("home", 390, 844);
+  let committedCode = "";
+  await page.route(
+    "**/api/v2/rooms",
+    async (route: any) => {
+      const response = await route.fetch();
+      assert(response.ok());
+      committedCode = (await response.json()).data.inviteCode;
+      await route.abort("failed");
+    },
+    { times: 1 },
+  );
+  await click("点灯开桌");
+  await wait(".toast");
+  await page.locator(".toast button").click();
+  await click("点灯开桌");
+  await wait(".room-page");
+  const original = await roomCode();
+  assert.equal(original, committedCode);
+  checked("已落库的开桌响应丢失，手动重试恢复同一房间");
+  await click("复制邀请链接");
+  assert.equal(
+    await page.locator(".room-page input[readonly]").inputValue(),
+    origin + "/?invite=" + original,
+  );
+  await click("首页");
+  await click("点灯开桌");
+  await wait(".leave-dialog");
+  await page.keyboard.press("Escape");
+  await click("回到牌桌");
+  assert.equal(await roomCode(), original);
+  await click("首页");
+  await page
+    .getByLabel("房间邀请码")
+    .fill(original === "000000" ? "111111" : "000000");
+  await click("入座");
+  await click("离开，去新的一桌");
+  await wait(".toast");
+  await page.locator(".toast button").click();
+  await click("回到牌桌");
+  assert.equal(await roomCode(), original);
+  checked("复制受限时手动分享，取消和无效邀请码均保留原座");
+  await click("规则");
+  await wait(".rules-page");
+  await restartAt(".rules-page");
+  await click("返回");
+  assert.equal(await roomCode(), original);
+  await click("首页");
+  await click("点灯开桌");
+  await wait(".leave-dialog");
+  const second = await context.newPage();
+  await second.goto(origin);
+  await second.getByRole("button", { name: "在这里继续" }).click();
+  await second.locator(".room-page").waitFor();
+  await page.locator(".leave-dialog").waitFor({ state: "hidden" });
+  await click("在这里继续");
+  await second.locator(".takeover").waitFor();
+  await second.close();
+  await click("回到牌桌");
+  assert.equal(await roomCode(), original);
+  checked("重启后保留规则页，换页接管会取消换桌确认，收回控制后原座仍在");
+  await click("首页");
+  // Changing the OS clock during a session must not change matchmaking time.
+  await page.clock.setFixedTime(new Date(Date.now() + 6 * 3600_000));
+  await click("随机匹配");
+  assert.match(await page.locator(".leave-dialog").innerText(), /取消匹配/);
+  await click("离开并开始匹配");
+  await wait(".match-clock");
+  await delay(1150);
+  assert.match(await page.locator(".match-clock").innerText(), /^0:0[0-4]$/);
+  await click("不等了");
+  await page.clock.setFixedTime(new Date());
+  await button("随机匹配").waitFor();
+  assert.equal(await button("回到牌桌").count(), 0);
+  await click("点灯开桌");
+  await wait(".room-page");
+  assert.notEqual(await roomCode(), original);
+  checked(
+    "系统时间快 6 小时仍按服务器时间匹配，入队释放原座，取消后可重新开桌",
+  );
+  await snapshot("empty", 667, 375);
+  await snapshot("empty", 844, 390);
+  await page.getByLabel("2 号位假想妖档位").selectOption("BASIC");
+  await page.getByLabel("3 号位假想妖档位").selectOption("ADVANCED");
+  await click("补齐空位");
+  await page.locator(".seat-card.occupied").nth(3).waitFor();
+  for (const [i, value] of ["BASIC", "ADVANCED", "STANDARD"].entries()) {
+    assert.equal(
+      await page.getByLabel(i + 2 + " 号位假想妖档位").inputValue(),
+      value,
+    );
+  }
+  await click("准备");
+  await button("取消准备").waitFor();
+  await snapshot("room", 320, 640);
+  await snapshot("room", 390, 844);
+  await snapshot("room", 667, 375);
+  await snapshot("room", 844, 390);
+  await snapshot("room", 1366, 840);
+  checked("一键补齐保留各席档位，四家准备");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await click("开局");
+  await wait(".hand-panel");
+  await wait(".table-layout");
+  assert.equal(threeAssets.size, 0);
+  await snapshot("game", 390, 844);
+  await page.setViewportSize({ width: 1366, height: 840 });
+  await delay(350);
+  if (await page.locator(".game-topline").getByText("换成平面牌桌").count()) {
+    await wait(".table-3d canvas");
+    await delay(750);
+    assert.deepEqual([...threeAssets].sort(), [
+      "Table3D",
+      "three-core",
+      "three-webgl",
+    ]);
+    checked("首页与竖屏牌桌未下载 3D 脚本，横屏才加载并显示 3D 牌桌");
+  } else {
+    assert.equal(threeAssets.size, 0);
+    await wait(".table-layout");
+    checked("首页、竖屏与无 WebGL 2 的横屏均未下载 3D 脚本");
+  }
+  await snapshot("game", 1366, 840);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await wait(".table-layout");
+  await restartAt(".hand-panel");
+  checked("牌局中重启服务，恢复原座与牌桌操作");
+  await click("交给假想妖托管");
+  await page.locator(".rankings").waitFor({ timeout: 90000 });
+  await snapshot("final", 320, 640);
+  await snapshot("final", 390, 844);
+  await snapshot("final", 1366, 840);
+  checked("真实牌局托管至终局，长昵称结算与窄屏布局");
+  await page.route(
+    "**/rematch",
+    (route: any) =>
+      route.fulfill({
+        status: 409,
+        json: {
+          error: { code: "ALREADY_IN_ROOM", message: "同桌成员已有其他房间" },
+        },
+      }),
+    { times: 1 },
+  );
+  await click("再来一场");
+  await wait('.final-modal [role="alert"]');
+  assert.match(
+    await page.locator('.final-modal [role="alert"]').innerText(),
+    /其他房间/,
+  );
+  checked("续桌失败时在结算对话框内说明原因");
+
+  const received = page.waitForResponse(/\/replay$/);
+  await click("看牌谱");
+  await wait(".replay-board");
+  const replay = (await (await received).json()).data;
+  const seat = page.getByLabel("视角");
+  const range = page.getByLabel("回放进度");
+  const reveal = page.getByLabel("亮出四家手牌");
+  assert.equal(await seat.inputValue(), String(replay.viewerSeat));
+  assert.equal(await page.locator(".replay-hand .tile.back").count(), 39);
+  assert.equal(await range.inputValue(), "0");
+  await page.locator(".replay-heading h1").click();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await range.inputValue(), "1");
+  await page.keyboard.press("Home");
+  assert.equal(await range.inputValue(), "0");
+  const saves: string[] = [];
+  page.on("request", (req: { method(): string; url(): string }) => {
+    if (req.method() === "PUT" && req.url().endsWith("/replay-position"))
+      saves.push(req.url());
+  });
+  await page.getByLabel("播放速度").selectOption("4");
+  await click("播放");
+  await delay(2300);
+  await click("暂停");
+  await delay(600);
+  const step = Number(await range.inputValue());
+  assert(step > 4);
+  assert(saves.length >= 1 && saves.length <= 2);
+  checked(
+    "牌谱默认本人视角，键盘逐步与 4 倍播放 " +
+      step +
+      " 步，写入进度 " +
+      saves.length +
+      " 次",
+  );
+  await snapshot("replay", 1366, 840);
+  await snapshot("replay", 390, 844);
+  await reveal.check();
+  assert.equal(await page.locator(".replay-hand .tile.back").count(), 0);
+  await page.locator(".replay-wall summary").click();
+  assert.equal(await page.locator(".replay-wall .tile").count(), 136);
+  await page.locator(".replay-wall summary").click();
+  await click("局末");
+  await wait(".replay-settlement");
+  const other = String((replay.viewerSeat + 2) % 4);
+  await page.route("**/replay-position", async (route: any) => {
+    if (route.request().method() === "PUT") await delay(600);
+    await route.continue();
+  });
+  const saved = page.waitForResponse(
+    (response: any) =>
+      response.url().endsWith("/replay-position") &&
+      response.request().method() === "PUT",
+  );
+  await seat.selectOption(other);
+  await click("返回结算");
+  await click("看牌谱");
+  await wait(".replay-board");
+  assert((await saved).ok());
+  assert.equal(await seat.inputValue(), other);
+  assert.equal(await reveal.isChecked(), false);
+  assert.equal(await range.inputValue(), await range.getAttribute("max"));
+  await restartAt(".replay-board");
+  assert.equal(await seat.inputValue(), other);
+  checked(
+    "牌山 136 张，慢保存时立即重看仍保留局末和视角，亮牌默认关闭，断线恢复不跳页",
+  );
+  await click("返回结算");
+  await click("返回首页");
+  await click("个人信息");
+  await click("战绩");
+  await page
+    .locator(".history-filters")
+    .getByLabel("赛制")
+    .selectOption("EAST_ONLY");
+  await page.locator(".history-card").first().click();
+  await wait(".history-list .hand-heading");
+  const hands = await page.locator(".history-list .hand-heading").count();
+  assert.equal(
+    hands,
+    replay.events.filter((e: { type: string }) => e.type === "DEAL").length,
+  );
+  await snapshot("history", 390, 844);
+  await button("看这一局").last().scrollIntoViewIfNeeded();
+  const position = await page.evaluate(() => window.scrollY);
+  await button("看这一局").last().click();
+  await wait(".replay-board");
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  assert.equal(await page.getByLabel("局次").inputValue(), String(hands - 1));
+  assert.equal(await range.inputValue(), "0");
+  assert.equal(await seat.inputValue(), String(replay.viewerSeat));
+  await click("返回战绩");
+  await wait(".history-detail-title");
+  assert(Math.abs((await page.evaluate(() => window.scrollY)) - position) <= 2);
+  assert(
+    await button("看这一局")
+      .last()
+      .evaluate((el: Element) => document.activeElement === el),
+  );
+  await click("返回战绩");
+  assert.equal(
+    await page.locator(".history-filters").getByLabel("赛制").inputValue(),
+    "EAST_ONLY",
+  );
+  assert(
+    await page
+      .locator(".history-card")
+      .first()
+      .evaluate((el: Element) => document.activeElement === el),
+  );
+  checked(
+    "战绩和牌谱逐局一致，指定局从本人视角开局，返回保留筛选、滚动与键盘焦点",
+  );
+  await checkFriends();
+  assert.deepEqual(failures, []);
+  writeFileSync(
+    join(reportDir, "journey.json"),
+    JSON.stringify(
+      {
+        browser: browserName + " " + browser.version(),
+        touch,
+        scope: "local SQLite, FAST_TEST, emulated viewports",
+        hands,
+        steps,
+        snapshots,
+      },
+      null,
+      2,
+    ),
+  );
+  console.log(reportDir);
+} catch (e) {
+  console.error(
+    failures,
+    (await page.locator("body").innerText()).slice(0, 750),
+  );
+  await page.screenshot({
+    path: join(reportDir, "failure.png"),
+    fullPage: true,
+  });
+  throw e;
+} finally {
+  await browser.close();
+  await stop();
+  await accounts.close();
+}

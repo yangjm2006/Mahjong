@@ -12,29 +12,25 @@ import {
   type SocialContext,
 } from "../backend/src/social/service.ts";
 import type { Room, Member } from "../shared/types.ts";
+import { INITIAL_RATING } from "../shared/rating.ts";
 export const password = "V4 fixture password 🔒";
-export async function fixture(databaseURL?: string) {
+export async function fixture(databaseURL?: string, clock = 1800000000000) {
   if (
     databaseURL &&
     !/^\/mahjong_v4_test_[a-z0-9_]+$/.test(new URL(databaseURL).pathname)
   )
     throw Error("Dedicated V4 test database required");
-  const dir = mkdtempSync(join(tmpdir(), "mj-social-")),
-    prior = process.env.SQLITE_PATH,
-    url = process.env.DATABASE_URL;
-  process.env.SQLITE_PATH = join(dir, "db.sqlite");
-  if (databaseURL) process.env.DATABASE_URL = databaseURL;
-  else delete process.env.DATABASE_URL;
+  const dir = mkdtempSync(join(tmpdir(), "mj-social-"));
   const store = new Store();
-  await store.open();
+  await store.open(
+    databaseURL
+      ? { databaseUrl: databaseURL }
+      : { sqlitePath: join(dir, "db.sqlite") },
+  );
   await store.initV2();
   if ((await store.list("session")).length)
     throw Error("An empty disposable database is required");
-  if (prior === undefined) delete process.env.SQLITE_PATH;
-  else process.env.SQLITE_PATH = prior;
-  if (url !== undefined) process.env.DATABASE_URL = url;
-  else delete process.env.DATABASE_URL;
-  let now = 1800000000000,
+  let now = clock,
     tail: Promise<unknown> = Promise.resolve();
   const serialize = <T>(fn: () => Promise<T>) => {
     const p = tail.then(fn);
@@ -98,6 +94,13 @@ export async function fixture(databaseURL?: string) {
           rooms.set(row.id, row.data);
       },
       connected: () => false,
+      ratingOf: () => INITIAL_RATING,
+      roomStatus: (id) =>
+        [...rooms.values()].find(
+          (room) =>
+            (room.status === "WAITING" || room.status === "PLAYING") &&
+            room.slots.some((m) => m?.userId === id),
+        )?.status,
       notify: (id, data) => published.push({ id, data }),
     },
     () => now,

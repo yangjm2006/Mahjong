@@ -1,3 +1,4 @@
+import { reportPath } from "./report-path.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
@@ -240,7 +241,7 @@ for (const humans of [1, 4])
         "checked after every action, including before acknowledgements",
     };
     writeFileSync(
-      `reports/v42-complete-${humans}.json`,
+      reportPath(`v42-complete-${humans}.json`),
       JSON.stringify(report, null, 2) + "\n",
     );
     controllers.forEach((a) => a.dispose());

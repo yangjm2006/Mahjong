@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import {
   YAKU_CATALOG,
   exampleHand,
@@ -68,7 +68,8 @@ export function RulesPage({ onBack }: { onBack: () => void }) {
         <article>
           <h2>摸一张，打一张</h2>
           <p>
-            每人 13 张，轮到自己摸 1 张、打 1 张。通常把手牌组成四组面子和一对雀头：面子是同花色连续三张，或三张相同牌。
+            每人 13 张，轮到自己摸 1 张、打 1
+            张。通常把手牌组成四组面子和一对雀头：面子是同花色连续三张，或三张相同牌。
           </p>
         </article>
         <article>
@@ -86,19 +87,22 @@ export function RulesPage({ onBack }: { onBack: () => void }) {
         <article>
           <h2>门清听牌后可以立直</h2>
           <p>
-            没有吃碰明杠、只差一张就能和时，可付 1,000 点立直。立直后通常摸切，不能再随意换牌；立直本身是一役。
+            没有吃、碰或明杠，打出一张就能听牌，手里有至少 1,000
+            点、牌山还可摸至少 4 张，就能付 1,000 点立直。立直本身是一役。
           </p>
         </article>
         <article>
           <h2>自己的弃牌也要看</h2>
           <p>
-            自己打过当前任一种和牌牌，就不能荣和，但仍可自摸。放过合法荣和会有同巡振听；立直后见逃持续本局。
+            只要自己打过当前听的任意一种牌，所有听牌都暂时不能荣和，仍可自摸。放过能荣和的牌也会振听，立直后见逃则持续到本局结束。
           </p>
         </article>
         <article>
           <h2>从 25,000 点开始</h2>
           <p>
-            可选东风战或半庄战，以 30,000 点为目标。庄家和牌或荒牌听牌会连庄；不足目标时可能延长。点数跌破 0 即终局，恰好 0 点不算。
+            可选东风战或半庄战，以 30,000
+            点为目标。庄家和牌或荒牌听牌会连庄；不足目标时可能延长。点数跌破 0
+            即终局，恰好 0 点不算。
           </p>
         </article>
       </section>
@@ -110,7 +114,12 @@ export function RulesPage({ onBack }: { onBack: () => void }) {
             winning: "m4",
           }}
         />
-        <p>四组面子加一对雀头。黄色标记的是和牌的那张；这副牌还满足断幺九、平和。</p>
+        <p>
+          四组面子加一对雀头。黄色标记的是和牌的那张，这副牌还满足断幺九、平和。
+        </p>
+        <p>
+          选牌时的“未见”也算上他家手牌和王牌。听牌只看牌形，能否和牌还要看役和振听。
+        </p>
       </section>
       <button
         className="yaku-toggle"
@@ -122,7 +131,14 @@ export function RulesPage({ onBack }: { onBack: () => void }) {
           ? "收起役种图鉴"
           : "全部 " + YAKU_CATALOG.length + " 种役，各配一副示例牌"}
         <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-          <path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+          <path
+            d="M5 8l5 5 5-5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         </svg>
       </button>
       {showYaku && (
@@ -187,9 +203,7 @@ export function RulesPage({ onBack }: { onBack: () => void }) {
               </article>
             ))}
           </div>
-          {!visible.length && (
-            <p>没找到。换个说法，或清空再看。</p>
-          )}
+          {!visible.length && <p>没找到。换个说法，或清空再看。</p>}
           <article className="yaku-special">
             <h3>特殊结算：流局满贯</h3>
             <p>
@@ -218,7 +232,10 @@ export function RulesPage({ onBack }: { onBack: () => void }) {
       )}
       <div className="rules-note">
         <p>
-          出牌限时 15 秒，吃碰杠与荣和的应答 8 秒。掉线不会让牌局停下，期间由三尾假想妖托管，重连后即可接着打。假想妖就是 AI 牌友，尾巴越多越会打，分一尾、三尾、六尾、九尾四档，开桌时由房主选定。
+          出牌限时 15 秒，吃碰杠与荣和的应答 8
+          秒。掉线不会让牌局停下，期间由三尾假想妖托管，重连后即可接着打。假想妖就是
+          AI
+          牌友，尾巴越多越会打，分一尾、三尾、六尾、九尾四档，开桌时由房主选定。
         </p>
         <p>一场打完，同桌的人都能看完整牌谱，保存 30 天。</p>
       </div>

@@ -3,7 +3,7 @@ import {
   AVATAR_SIZE,
   AVATAR_MAX_SOURCE_BYTES,
   AVATAR_MAX_UPLOAD_BYTES,
-} from "../../shared/social";
+} from "../../shared/avatars";
 import { readAPI } from "./api";
 
 /** Longest side kept after decoding: plenty for a 256px crop at 4x zoom, small enough for phones. */

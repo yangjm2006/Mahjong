@@ -1,11 +1,13 @@
 import { createServer } from "vite";
 import { resolve } from "node:path";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { fixture, openKanResult } from "../tests/v42-fixture.ts";
 // The desktop bundled Playwright can be supplied without changing production dependencies.
 const playwrightModule = process.env.PLAYWRIGHT_MODULE ?? "playwright";
 const pw = await import(playwrightModule);
+const reportDir = resolve(process.env.REPORT_DIR ?? "reports");
+mkdirSync(reportDir, { recursive: true });
 const server = await createServer({
   configFile: "frontend/vite.config.ts",
   server: { port: 5178, strictPort: true },
@@ -36,10 +38,10 @@ const report: any = {
   devices: "emulation only; no physical device or Windows verification",
   deployment: false,
 };
-await server.listen();
+let browser: any;
 try {
+  await server.listen();
   for (const name of ["chromium", "webkit"]) {
-    let browser: any;
     try {
       browser = await pw[name].launch({
         headless: true,
@@ -103,7 +105,7 @@ try {
           failed: label,
         });
         await page.screenshot({
-          path: resolve("reports/v42-browser-failure.png"),
+          path: resolve(reportDir, "v42-browser-failure.png"),
           fullPage: true,
         });
         await browser.close();
@@ -147,6 +149,7 @@ try {
       await page.getByRole("button", { name: "立直", exact: true }).click();
       await tile(16).click();
       assert.equal(await count(), 0);
+      assert.match(await page.locator(".wait-preview").innerText(), /振听/);
       await page.getByRole("button", { name: /立直并打出/ }).click();
       assert.equal(await eventOption(), "riichi-16");
     });
@@ -520,9 +523,50 @@ try {
       .evaluate((el: HTMLElement) => {
         el.hidden = true;
       });
-    await page.setViewportSize({ width: 390, height: 844 });
+    await check(
+      "all 14 physical tiles and settings fit in portrait",
+      async () => {
+        for (const [width, height] of [
+          [320, 640],
+          [375, 667],
+          [390, 844],
+        ]) {
+          await page.setViewportSize({ width, height });
+          await page.locator(".table-layout").waitFor();
+          const result = await page
+            .locator(".own-hand")
+            .evaluate((hand: HTMLElement) => {
+              const tiles = [...hand.querySelectorAll("[data-hand-tile]")];
+              const boxes = tiles.map((tile) => tile.getBoundingClientRect());
+              const controls = document
+                .querySelector(".table-controls")!
+                .getBoundingClientRect();
+              return {
+                count: boxes.length,
+                fullHand:
+                  hand.scrollWidth <= hand.clientWidth &&
+                  boxes.every(
+                    (box, i) =>
+                      box.left >= 0 &&
+                      box.right <= innerWidth &&
+                      box.bottom <= innerHeight &&
+                      (!i || boxes[i - 1].right <= box.left + 0.5),
+                  ),
+                controls:
+                  controls.bottom <= innerHeight &&
+                  controls.right <= innerWidth,
+              };
+            });
+          assert.deepEqual(
+            result,
+            { count: 14, fullHand: true, controls: true },
+            String(width),
+          );
+        }
+      },
+    );
     await page.screenshot({
-      path: resolve(`reports/v42-${name}-narrow.png`),
+      path: resolve(reportDir, `v42-${name}-narrow.png`),
       fullPage: true,
     });
     assert.equal(
@@ -539,7 +583,7 @@ try {
     }
     await page.setViewportSize({ width: 1440, height: 1100 });
     await page.screenshot({
-      path: resolve(`reports/v42-${name}-desktop.png`),
+      path: resolve(reportDir, `v42-${name}-desktop.png`),
       fullPage: true,
     });
     assert.deepEqual(errors, []);
@@ -553,6 +597,7 @@ try {
     console.log(name + ": " + passed.length + " browser scenarios passed");
     await context.close();
     await browser.close();
+    browser = undefined;
   }
   assert(
     report.browsers.some((b: any) => b.count > 0),
@@ -562,9 +607,9 @@ try {
   report.failure = String(error);
   throw error;
 } finally {
+  await Promise.allSettled([browser?.close(), server.close()]);
   writeFileSync(
-    "reports/v42-browser.json",
+    resolve(reportDir, "v42-browser.json"),
     JSON.stringify(report, null, 2) + "\n",
   );
-  await server.close();
 }

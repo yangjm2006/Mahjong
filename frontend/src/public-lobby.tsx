@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type {
   MatchFormat,
   MatchQueueStatus,
@@ -7,15 +7,15 @@ import type {
 import { Avatar } from "./Avatar";
 import { formatName } from "./match-labels";
 
-function useNow(active: boolean) {
-  const [now, setNow] = useState(() => Date.now());
+function useServerTime(active: boolean, origin: number) {
+  const [elapsed, setElapsed] = useState(() => performance.now());
   useEffect(() => {
     if (!active) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    setElapsed(performance.now());
+    const t = setInterval(() => setElapsed(performance.now()), 1000);
     return () => clearInterval(t);
   }, [active]);
-  return now;
+  return origin + elapsed;
 }
 const clock = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -25,6 +25,7 @@ const clock = (ms: number) => {
 /** Random matchmaking: pick a format, wait in the queue, cancel any time. */
 export function MatchPanel({
   status,
+  serverTimeOrigin,
   disabled,
   cancelDisabled,
   formats,
@@ -32,6 +33,7 @@ export function MatchPanel({
   onCancel,
 }: {
   status: MatchQueueStatus | null;
+  serverTimeOrigin: number;
   disabled: boolean;
   cancelDisabled: boolean;
   formats: MatchFormat[];
@@ -39,7 +41,7 @@ export function MatchPanel({
   onCancel: () => void;
 }) {
   const [format, setFormat] = useState<MatchFormat>("EAST_ONLY");
-  const now = useNow(!!status?.queued);
+  const now = useServerTime(!!status?.queued, serverTimeOrigin);
   if (status?.queued) {
     const fillIn = status.botFillAt === null ? null : status.botFillAt - now;
     return (
@@ -47,12 +49,14 @@ export function MatchPanel({
         <div className="match-waiting-head">
           <span className="match-pulse" aria-hidden="true" />
           <strong role="status">正在找牌友</strong>
-          <span className="match-clock" role="timer" aria-label="已等待时长">{clock(now - status.since!)}</span>
+          <span className="match-clock" role="timer" aria-label="已等待时长">
+            {clock(now - status.since!)}
+          </span>
         </div>
         <p>
           {formatName(status.format!)} ·{" "}
           {status.waiting <= 1
-            ? "眼下只有你在等，有人来就配上"
+            ? "还需一位真人，满四人立即开局"
             : `${status.waiting} 人在等，凑满四人即开局`}
           {fillIn !== null &&
             status.waiting < 4 &&
@@ -60,7 +64,11 @@ export function MatchPanel({
               ? `；${Math.ceil(fillIn / 1000)} 秒后由假想妖补位`
               : "；假想妖正在入座")}
         </p>
-        <button className="secondary" disabled={cancelDisabled} onClick={onCancel}>
+        <button
+          className="secondary"
+          disabled={cancelDisabled}
+          onClick={onCancel}
+        >
           不等了
         </button>
       </div>
@@ -110,7 +118,7 @@ export function PublicTables({
         <p className="muted">正在看看大厅里有哪几桌…</p>
       ) : !lobby.rooms.length ? (
         <p className="muted public-empty">
-          大厅里还没有公开的牌桌。开桌后在房间里勾上“公开到大厅”，路过的人就能坐下。
+          暂时没有空桌。开桌后勾选“公开到大厅”，就可以等牌友入座。
         </p>
       ) : (
         <ul className="public-list">
@@ -140,7 +148,7 @@ export function PublicTables({
                     >
                       {s ? (
                         s.participantKind === "BOT" ? (
-                          "妖"
+                          <Avatar bot={s.botLevel} label={s.displayName} />
                         ) : (
                           <Avatar id={s.avatarId} label={s.displayName} />
                         )

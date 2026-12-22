@@ -1,3 +1,4 @@
+import { reportPath } from "./report-path.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -24,13 +25,14 @@ test(
       ["--import", "tsx", "backend/src/server.ts"],
       {
         env: {
-          ...process.env,
+          PATH: process.env.PATH,
           DATABASE_URL: "",
           SQLITE_PATH: f.path,
           PORT: "3181",
           HOST: "127.0.0.1",
           NODE_ENV: "test",
           FAST_TEST: "1",
+          MATCH_BOT_FILL_MS: "200",
           MAIL_ENVIRONMENT: "preview",
           SESSION_SECRET: f.auth.config.requestSecret,
           AUTH_ENABLED: "true",
@@ -265,6 +267,10 @@ test(
     room = await ok(0, "/rooms/" + room.roomId);
     assert.equal(room.slots.filter(Boolean).length, 2);
     assert.equal(
+      room.slots.find((m: any) => m?.userId === f.users[1].id).rating,
+      (await ok(1, "/me")).rating,
+    );
+    assert.equal(
       room.slots.find((m: any) => m?.userId === f.users[1].id).avatarId,
       uploadedAvatar,
     );
@@ -392,8 +398,25 @@ test(
     assert.equal((await api(9, "/me")).status, 401);
     assert.equal((await api(0, "/me")).status, 200);
     assert(notifications > 0);
+    // A profile can be edited while the original socket is still connected.
+    const queued = await Promise.all([connect(2), connect(3)]);
+    await Promise.all(queued.map((s) => emit(s, "session:claim", { takeover: false })));
+    await ok(2, "/profile", "PATCH", {
+      displayName: "匹配前改了名",
+      avatarId: "crane",
+      expectedProfileVersion: profiles[2].profileVersion,
+    });
+    const joined: string[] = [];
+    for (const s of queued) s.on("match:found", (data) => joined.push(data.roomId));
+    for (const i of [2, 3]) await ok(i, "/match/queue", "POST", { format: "EAST_ONLY" });
+    await until(() => joined.length === 2);
+    assert.equal(joined[0], joined[1]);
+    const matched = await ok(2, "/rooms/" + joined[0]);
+    const updated = matched.slots.find((m: any) => m?.userId === f.users[2].id);
+    assert.equal(updated.displayName, "匹配前改了名");
+    assert.equal(updated.avatarId, "crane");
     writeFileSync(
-      "reports/v41-social-network.json",
+      reportPath("v41-social-network.json"),
       JSON.stringify(
         {
           version: APP_VERSION,

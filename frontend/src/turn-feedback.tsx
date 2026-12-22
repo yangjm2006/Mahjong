@@ -4,8 +4,47 @@ import {
   sourceFor,
   responseTarget,
   callTiles,
+  type discardPreview,
   type TileSource,
 } from "../../shared/game-feedback";
+
+export function WaitPreview({
+  tile,
+  preview,
+}: {
+  tile: number;
+  preview: NonNullable<ReturnType<typeof discardPreview>>;
+}) {
+  const { waits, total, furiten } = preview;
+  // Show a plain five to represent the entire kind, including the red copy.
+  const names = waits.map((w) => tileName(w.kind * 4 + 1)).join("、");
+  return (
+    <span
+      className="wait-preview"
+      role="status"
+      title="未见张数包含他家手牌和王牌。听牌仅指牌形，和牌仍需有役。"
+    >
+      <span>
+        打 {tileName(tile)}，听
+        <span className={waits.length <= 4 ? "wait-compact" : undefined}>
+          {waits.length === 13 ? "国士十三面" : names}
+        </span>
+      </span>
+      {waits.length <= 4 && (
+        <span className="wait-faces">
+          {waits.map((w) => (
+            <span key={w.kind}>
+              <Tile tile={w.kind * 4 + 1} small />×{w.unseen}
+            </span>
+          ))}
+        </span>
+      )}
+      <small>
+        未见 {total} 张{furiten && <b> · 振听</b>}
+      </small>
+    </span>
+  );
+}
 const names: Record<string, string> = {
   CHI: "吃",
   PON: "碰",

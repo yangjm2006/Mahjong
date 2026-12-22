@@ -16,3 +16,7 @@ export const DEFAULT_AVATAR = "bamboo";
 export type AvatarId = (typeof AVATARS)[number]["id"];
 export const UPLOADED_AVATAR_PATTERN =
   /^upload_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export const AVATAR_SIZE = 256;
+export const AVATAR_MAX_UPLOAD_BYTES = 300 * 1024;
+/** Source photos are only decoded and cropped in the browser, so phone originals are fine. */
+export const AVATAR_MAX_SOURCE_BYTES = 30 * 1024 * 1024;

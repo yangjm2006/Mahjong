@@ -1,7 +1,8 @@
+import { reportPath } from "./report-path.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -26,7 +27,8 @@ async function start() {
     {
       cwd: resolve("."),
       env: {
-        ...process.env,
+        PATH: process.env.PATH,
+        DATABASE_URL: "",
         PORT: "3101",
         HOST: "127.0.0.1",
         NODE_ENV: "test",
@@ -491,6 +493,7 @@ test(
             );
             const replay = await c.api("GET", `/matches/${matchId}/replay`);
             assert.equal(replay.status, 200);
+            assert.equal(replay.data.viewerSeat, c.frame!.state.viewerSeat);
             assert(
               replay.data.events.some((e: any) => e.type === "MATCH_FINISHED"),
             );
@@ -970,9 +973,8 @@ test(
           c.close();
         },
       );
-      mkdirSync("reports", { recursive: true });
       writeFileSync(
-        "reports/v41-game-network.json",
+        reportPath("v41-game-network.json"),
         JSON.stringify(
           {
             at: new Date().toISOString(),

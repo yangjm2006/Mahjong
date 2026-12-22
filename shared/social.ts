@@ -1,32 +1,29 @@
 import { z } from "zod";
 import { AVATARS, UPLOADED_AVATAR_PATTERN, type AvatarId } from "./avatars.ts";
-export { AVATARS, DEFAULT_AVATAR, type AvatarId } from "./avatars.ts";
+import { UID_PATTERN } from "./friend-link.ts";
+import { nicknameInfo, NICKNAME_INPUT_LIMIT } from "./nickname.ts";
+export { UID_PATTERN, readFriendInput, friendLink } from "./friend-link.ts";
+export {
+  AVATARS,
+  DEFAULT_AVATAR,
+  AVATAR_SIZE,
+  AVATAR_MAX_SOURCE_BYTES,
+  AVATAR_MAX_UPLOAD_BYTES,
+  type AvatarId,
+} from "./avatars.ts";
 export const presetAvatarSchema = z.enum(
   AVATARS.map((a) => a.id) as [AvatarId, ...AvatarId[]],
 );
 export const uploadedAvatarSchema = z.string().regex(UPLOADED_AVATAR_PATTERN);
 export const avatarSchema = z.union([presetAvatarSchema, uploadedAvatarSchema]);
-export const AVATAR_SIZE = 256;
-export const AVATAR_MAX_UPLOAD_BYTES = 300 * 1024;
-/** Source photos are only decoded and cropped in the browser, so phone originals are fine. */
-export const AVATAR_MAX_SOURCE_BYTES = 30 * 1024 * 1024;
 export const nicknameSchema = z
   .string()
-  .max(256)
-  .refine(
-    (s) => !/[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(s),
-    "名字不能含特殊字符",
-  )
-  .transform((s) => s.trim().normalize("NFC"))
-  .refine(
-    (s) =>
-      [...s].length >= 1 &&
-      [...s].length <= 16 &&
-      !/[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(s),
-    "名字需要 1 到 16 个字符，不能含换行等特殊字符",
-  );
-/** UIDs start at 100000 and only grow, so a UID is six or more digits. */
-export const UID_PATTERN = /^[1-9]\d{5,14}$/;
+  .max(NICKNAME_INPUT_LIMIT)
+  .transform((raw, ctx) => {
+    const { error, value } = nicknameInfo(raw);
+    if (error) ctx.addIssue({ code: "custom", message: error });
+    return value;
+  });
 export const uidSchema = z
   .union([z.number().int(), z.string().max(40)])
   .transform((v) => String(v).trim())
@@ -101,30 +98,6 @@ export interface FriendSuggestion extends SocialPerson {
   relationship: "NONE" | "INCOMING" | "OUTGOING";
   lastPlayedAt: number;
 }
-/**
- * Read a shared `?friend=` link or typed text. A UID comes back as `uid`;
- * a pre-v4.4 friend-code link comes back as `legacy` so the page can explain
- * that codes are retired instead of failing.
- */
-export function readFriendInput(
-  text: string,
-): { uid: number } | { legacy: true } | null {
-  let raw = text.trim();
-  const fromLink = raw.match(/[?&]friend=([^&#\s]+)/);
-  if (fromLink)
-    try {
-      raw = decodeURIComponent(fromLink[1]);
-    } catch {
-      return null;
-    }
-  raw = raw.replace(/\s/g, "");
-  if (UID_PATTERN.test(raw)) return { uid: Number(raw) };
-  if (/^[23456789A-Z]{4}-?[23456789A-Z]{4}-?[23456789A-Z]{4}$/i.test(raw))
-    return { legacy: true };
-  return null;
-}
-export const friendLink = (origin: string, uid: number) =>
-  origin + "/?friend=" + uid;
 export interface Friend extends SocialPerson {
   status: PresenceStatus;
 }

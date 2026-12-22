@@ -88,7 +88,8 @@ test.before(async () => {
     {
       cwd: resolve("."),
       env: {
-        ...process.env,
+        PATH: process.env.PATH,
+        DATABASE_URL: "",
         PORT: "3141",
         HOST: "127.0.0.1",
         NODE_ENV: "test",
@@ -273,8 +274,15 @@ test("failed room writes preserve the original queue positions until a match is 
   assert.deepEqual((await a.api("GET", "/match/queue")).data, queued.data);
 
   const partner = await b.api("POST", "/match/queue", { format: "EAST_ONLY" });
-  await until(() => output.includes('"event":"MATCH_ERROR","message":"room storage interrupted"'));
-  for (const [client, original] of [[a, queued], [b, partner]] as const) {
+  await until(() =>
+    output.includes(
+      '"event":"MATCH_ERROR","message":"room storage interrupted"',
+    ),
+  );
+  for (const [client, original] of [
+    [a, queued],
+    [b, partner],
+  ] as const) {
     const status = (await client.api("GET", "/match/queue")).data;
     assert.equal(status.since, original.data.since);
     assert.equal(status.waiting, 2);
@@ -285,4 +293,192 @@ test("failed room writes preserve the original queue positions until a match is 
   assert.equal(found[0].matchId, found[1].matchId);
   assert.equal((await a.api("GET", "/match/queue")).data.queued, false);
   for (const c of [a, b]) c.socket.disconnect();
+});
+
+const config = {
+  format: "EAST_ONLY",
+  rulesetId: "riichi-4p-v1.0",
+  timePresetId: "standard-v1",
+};
+const versionOf = (r: Room) => ({
+  lobbyGeneration: r.lobbyGeneration,
+  expectedRoomVersion: r.roomVersion,
+});
+const seatOf = (r: Room, c: Client) => ({
+  roomId: r.roomId,
+  lobbyGeneration: r.lobbyGeneration,
+  memberId: r.slots.find((m) => m?.userId === c.userId)!.memberId,
+});
+
+test("补齐空位只变更一次，保留真人、原有档位和房主，开局使旧换桌确认失效", async () => {
+  const host = await login("补位房主"),
+    guest = await login("补位来客");
+  let r: Room = (await host.api("POST", "/rooms", config)).data;
+  const path = "/rooms/" + r.roomId;
+  r = (
+    await host.api("PUT", path + "/slots/2/bot", {
+      ...versionOf(r),
+      botLevel: "MASTER",
+    })
+  ).data;
+  r = (await host.api("PUT", path + "/ready", { ...versionOf(r), ready: true }))
+    .data;
+  const before = r;
+  const fill = {
+    ...versionOf(r),
+    levels: ["MASTER", "BASIC", "BASIC", "ADVANCED"],
+  };
+  r = (await host.api("PUT", path + "/bots", fill)).data;
+  assert.equal(r.roomVersion, before.roomVersion + 1);
+  assert.equal(r.slots[0]!.ready, false);
+  assert.equal(r.slots[2]!.memberId, before.slots[2]!.memberId);
+  assert.deepEqual(
+    r.slots.map((m) => m!.botLevel),
+    [null, "BASIC", "MASTER", "ADVANCED"],
+  );
+  assert.equal(
+    (await host.api("PUT", path + "/bots", fill)).error.code,
+    "ROOM_VERSION_CONFLICT",
+  );
+  assert.equal(
+    (await guest.api("POST", "/rooms/join", { inviteCode: r.inviteCode })).error
+      .code,
+    "ROOM_FULL",
+  );
+  r = (await host.api("PUT", path + "/ready", { ...versionOf(r), ready: true }))
+    .data;
+  const transfer = seatOf(r, host);
+  assert.equal(
+    (await host.api("POST", path + "/start", versionOf(r))).status,
+    200,
+  );
+  for (const [url, body] of [
+    [
+      path + "/leave",
+      {
+        lobbyGeneration: r.lobbyGeneration,
+        waitingMemberId: transfer.memberId,
+      },
+    ],
+    ["/rooms", { ...config, transfer }],
+    ["/match/queue", { format: config.format, transfer }],
+  ] as const) {
+    assert.equal(
+      (await host.api("POST", url, body)).error.code,
+      "LOBBY_GENERATION_CONFLICT",
+    );
+  }
+  assert.equal((await host.api("GET", "/me")).data.roomId, r.roomId);
+  host.socket.disconnect();
+});
+
+test("换桌失败保留原座，成功后才移交房主；失效的旧座位不能再次使用", async (t) => {
+  const host = await login("换桌甲"),
+    other = await login("留桌乙"),
+    friend = await login("新桌丙");
+  let old: Room = (await host.api("POST", "/rooms", config)).data;
+  old = (await other.api("POST", "/rooms/join", { inviteCode: old.inviteCode }))
+    .data;
+  const next: Room = (await friend.api("POST", "/rooms", config)).data;
+  const transfer = seatOf(old, host);
+  const body = { inviteCode: next.inviteCode, transfer };
+  const currentRoom = async () => (await host.api("GET", "/me")).data.roomId;
+  const oldRoom = async () =>
+    (await other.api("GET", "/rooms/" + old.roomId)).data as Room;
+  assert.equal(
+    (
+      await host.api("POST", "/rooms/join", {
+        ...body,
+        transfer: { ...transfer, memberId: "stale" },
+      })
+    ).error.code,
+    "LOBBY_GENERATION_CONFLICT",
+  );
+  assert.equal(
+    (await host.api("POST", "/rooms/join", { ...body, inviteCode: "XXXXXX" }))
+      .status,
+    404,
+  );
+  const db = new DatabaseSync(join(dir, "db.sqlite"));
+  t.after(() => {
+    db.exec("DROP TRIGGER IF EXISTS fail_destination");
+    db.close();
+  });
+  db.exec(`CREATE TRIGGER fail_destination BEFORE UPDATE ON documents
+    WHEN NEW.kind = 'room' AND NEW.id = '${next.roomId}'
+    BEGIN SELECT RAISE(ABORT, 'destination busy'); END`);
+  assert.equal((await host.api("POST", "/rooms/join", body)).status, 503);
+  assert.equal(await currentRoom(), old.roomId);
+  assert.deepEqual(await oldRoom(), old);
+  assert.equal(
+    JSON.parse(
+      (
+        db
+          .prepare("SELECT payload FROM documents WHERE kind='room' AND id=?")
+          .get(old.roomId) as { payload: string }
+      ).payload,
+    ).hostUserId,
+    host.userId,
+  );
+  db.exec("DROP TRIGGER fail_destination");
+  const moved = await host.api("POST", "/rooms/join", body);
+  assert.equal(moved.status, 200);
+  assert.equal(await currentRoom(), next.roomId);
+  assert.equal((await oldRoom()).hostUserId, other.userId);
+  assert.equal(
+    (await host.api("POST", "/rooms", { ...config, transfer })).error.code,
+    "LOBBY_GENERATION_CONFLICT",
+  );
+  assert.equal(await currentRoom(), next.roomId);
+  const q = await host.api("POST", "/match/queue", {
+    format: "EAST_ONLY",
+    transfer: seatOf(moved.data, host),
+  });
+  assert(q.data.queued);
+  assert.equal(await currentRoom(), null);
+  await host.api("DELETE", "/match/queue");
+});
+
+test("两人换桌争最后一席，仅成功一方的原桌关闭，公共桌邀请码也可由假想妖让座", async () => {
+  const host = await login("公共桌"),
+    a = await login("换桌一"),
+    b = await login("换桌二");
+  let r: Room = (
+    await host.api("POST", "/rooms", { ...config, visibility: "PUBLIC" })
+  ).data;
+  r = (
+    await host.api("PUT", "/rooms/" + r.roomId + "/bots", {
+      ...versionOf(r),
+      levels: ["BASIC", "BASIC", "BASIC", "BASIC"],
+    })
+  ).data;
+  for (const name of ["先到", "第二位"]) {
+    const guest = await login(name);
+    const result = await guest.api("POST", "/rooms/join", {
+      inviteCode: r.inviteCode,
+    });
+    assert.equal(result.status, 200);
+    r = result.data;
+    const denied = await guest.api("PUT", "/rooms/" + r.roomId + "/bots", {
+      ...versionOf(r),
+      levels: ["BASIC", "BASIC", "BASIC", "BASIC"],
+    });
+    assert.equal(denied.status, 403);
+  }
+  const players = [a, b];
+  const rooms = await Promise.all(
+    players.map(async (c) => (await c.api("POST", "/rooms", config)).data),
+  );
+  const results = await Promise.all(
+    players.map((c, i) =>
+      c.api("POST", "/rooms/" + r.roomId + "/join", {
+        transfer: seatOf(rooms[i], c),
+      }),
+    ),
+  );
+  assert.deepEqual(results.map((x) => x.status).sort(), [200, 409]);
+  for (const [i, client] of players.entries()) {
+    const id = (await client.api("GET", "/me")).data.roomId;
+    assert.equal(id, results[i].status === 200 ? r.roomId : rooms[i].roomId);
+  }
 });

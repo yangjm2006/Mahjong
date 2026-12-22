@@ -1,4 +1,5 @@
 import { writeFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import {
   createGame,
@@ -7,10 +8,9 @@ import {
   project,
   apply,
   advanceResult,
-  shuffled,
-  type GameState,
 } from "../backend/src/engine.ts";
 import { chooseBot } from "../backend/src/bot.ts";
+import { summarize } from "../backend/src/history.ts";
 import {
   BOT_POLICY_VERSION,
   APP_VERSION,
@@ -21,15 +21,11 @@ const count = Number(process.argv[2] ?? 100),
   start = performance.now(),
   format = (process.argv[3] ?? "EAST_ONLY") as MatchFormat;
 if (!["EAST_ONLY", "HANCHAN"].includes(format)) throw Error("Unknown format");
+if (!Number.isSafeInteger(count) || count < 1)
+  throw Error("Expected a positive match count");
+const reportDir = process.env.REPORT_DIR ?? "reports";
 const report = [];
 for (let seed = 1; seed <= count; seed++) {
-  let rng = seed;
-  const random = (n: number) => {
-    rng ^= rng << 13;
-    rng ^= rng >>> 17;
-    rng ^= rng << 5;
-    return (rng >>> 0) % n;
-  };
   const g = createGame(
     "simulation",
     quad((s) => ({
@@ -61,6 +57,12 @@ for (let seed = 1; seed <= count; seed++) {
     actions++;
   }
   assertInvariants(g);
+  const history = summarize(g)!;
+  for (const seat of g.players.map((p) => p.seat)) {
+    const total = history.hands.reduce((sum, h) => sum + h.delta[seat], 0);
+    if (total !== g.matchResult!.netPoints[seat])
+      throw Error(`History drift in seed ${seed}, seat ${seat}`);
+  }
   report.push({
     seed,
     hands: g.handIndex,
@@ -70,7 +72,7 @@ for (let seed = 1; seed <= count; seed++) {
   });
   if (seed % 10 === 0) console.log(`${seed}/${count} matches completed`);
 }
-mkdirSync("reports", { recursive: true });
+mkdirSync(reportDir, { recursive: true });
 const result = {
   at: new Date().toISOString(),
   version: APP_VERSION,
@@ -81,7 +83,7 @@ const result = {
   report,
 };
 writeFileSync(
-  `reports/v3-simulation-${format}.json`,
+  join(reportDir, `v3-simulation-${format}.json`),
   JSON.stringify(result, null, 2),
 );
 console.log(

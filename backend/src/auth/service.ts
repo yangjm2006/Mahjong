@@ -454,7 +454,7 @@ export class AuthService {
       purpose + "_CODE",
       ctx,
       { email: target.key, flow: ctx.flowId },
-      async (tx, _prior, changed) => {
+      async (tx) => {
         const s =
           purpose === "REGISTER" ? this.requireIdentity(ctx, "GUEST") : null;
         const cool = await tx.one(

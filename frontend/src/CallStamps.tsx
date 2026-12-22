@@ -1,6 +1,6 @@
 // Seal stamps for calls, riichi and the end of a hand, laid over either
 // table (3D or flat), plus a polite spoken line for screen readers.
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MatchView, Seat } from "../../shared/types";
 import type { MatchEvent } from "./match-events";
 import "./stamps.css";

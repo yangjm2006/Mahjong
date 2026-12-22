@@ -1,4 +1,4 @@
-import React, {
+import {
   Component,
   Suspense,
   lazy,
@@ -24,7 +24,9 @@ export function webglAvailable() {
   if (webgl === undefined) {
     try {
       const canvas = document.createElement("canvas");
-      webgl = !!(canvas.getContext("webgl2") ?? canvas.getContext("webgl"));
+      const context = canvas.getContext("webgl2");
+      webgl = !!context;
+      context?.getExtension("WEBGL_lose_context")?.loseContext();
     } catch {
       webgl = false;
     }
@@ -47,9 +49,9 @@ export function useTableMode(userId: string) {
   const [mode, setMode] = useState<TableMode>(() => readTableMode(userId));
   const [failure, setFailure] = useState<string | null>(null);
   const portrait = usePortrait();
-  const supported = webglAvailable();
+  const supported = !portrait && webglAvailable();
   const active: TableMode =
-    mode === "3d" && supported && !portrait && !failure ? "3d" : "flat";
+    mode === "3d" && supported && !failure ? "3d" : "flat";
   return {
     mode,
     active,

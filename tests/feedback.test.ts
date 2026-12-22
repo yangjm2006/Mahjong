@@ -11,7 +11,11 @@ import {
   log,
 } from "../backend/src/engine.ts";
 import { botReadyAt } from "../backend/src/bot-timing.ts";
-import { responseTarget, callTiles } from "../shared/game-feedback.ts";
+import {
+  responseTarget,
+  callTiles,
+  discardPreview,
+} from "../shared/game-feedback.ts";
 import {
   LatestDiscard,
   CallChoices,
@@ -43,7 +47,11 @@ function window(kind: PublicWindow["kind"]): PublicWindow {
   };
 }
 test("AI pauses 2-6s after any window opens, stable per window and seat", () => {
-  for (const kind of ["SELF_ACTION", "CALL_RESPONSE", "KAN_RESPONSE"] as const) {
+  for (const kind of [
+    "SELF_ACTION",
+    "CALL_RESPONSE",
+    "KAN_RESPONSE",
+  ] as const) {
     const duration = kind === "SELF_ACTION" ? 15000 : 8000;
     const pauses = new Set<number>();
     for (let i = 0; i < 200; i++) {
@@ -65,10 +73,12 @@ test("AI that declines a call answers at once; calls and own turns still pause",
   for (const kind of ["CALL_RESPONSE", "KAN_RESPONSE"] as const)
     assert.equal(botReadyAt(window(kind), 20000, 1, false, "PASS"), 12000);
   for (const choice of ["PON", "CHI", "RON"] as const) {
-    const pause = botReadyAt(window("CALL_RESPONSE"), 20000, 1, false, choice) - 12000;
+    const pause =
+      botReadyAt(window("CALL_RESPONSE"), 20000, 1, false, choice) - 12000;
     assert(pause >= 2000 && pause <= 6000, `${choice} pause ${pause}`);
   }
-  const own = botReadyAt(window("SELF_ACTION"), 20000, 1, false, "DISCARD") - 5000;
+  const own =
+    botReadyAt(window("SELF_ACTION"), 20000, 1, false, "DISCARD") - 5000;
   assert(own >= 2000 && own <= 6000);
 });
 test("AI pacing uses monotonic window time rather than clock or network changes", () => {
@@ -141,6 +151,53 @@ test("Call target matches the response discard ID, rather than another player or
   v.hand.window = window("SELF_ACTION");
   assert.equal(responseTarget(v), null);
 });
+test("wait hint counts a claimed discard once and recomputes prospective furiten", () => {
+  const v = project(game(), 0);
+  v.self.concealedTiles = [16];
+  v.self.drawnTile = 20;
+  v.hand.doraIndicators = [17];
+  v.hand.seats[0].discards = [
+    {
+      discardId: "claimed",
+      tile: 18,
+      claimedByMeldId: "chi",
+      tsumogiri: true,
+      riichiDeclaration: false,
+    },
+  ];
+  v.hand.seats[1].melds = [
+    {
+      meldId: "chi",
+      type: "CHI",
+      tiles: [12, 18, 21],
+      sourceSeat: 0,
+      sourceDiscardId: "claimed",
+      calledTile: 18,
+      addedTile: null,
+    },
+  ];
+  const discard = { type: "DISCARD", tile: 20, optionId: "o" } as const;
+  assert.equal(discardPreview(v, discard), null);
+  assert.deepEqual(discardPreview(v, { ...discard, waitKinds: [4] }), {
+    waits: [{ kind: 4, unseen: 1 }],
+    total: 1,
+    furiten: true,
+  });
+  v.self.furiten.discard = true;
+  assert.equal(
+    discardPreview(v, { ...discard, waitKinds: [1] })!.furiten,
+    false,
+  );
+  assert.equal(
+    discardPreview(v, { ...discard, waitKinds: [5] })!.furiten,
+    true,
+  );
+  v.self.furiten.temporary = true;
+  assert.equal(
+    discardPreview(v, { ...discard, waitKinds: [1] })!.furiten,
+    true,
+  );
+});
 test("Robbing a kan identifies the proposed kan tile, not the previous discard", () => {
   const v = project(game(), 0);
   v.hand.window = { ...window("KAN_RESPONSE"), actorSeat: 3 };
@@ -155,7 +212,6 @@ test("Robbing a kan identifies the proposed kan tile, not the previous discard",
   assert.equal(responseTarget(v)?.source, "KAN");
 });
 test("Call preview names the player and incoming tile and shows the complete chi", () => {
-  const v = project(game(), 0);
   const target = {
     seat: 3 as const,
     tile: 8,

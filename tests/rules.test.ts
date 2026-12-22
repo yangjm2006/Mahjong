@@ -26,7 +26,13 @@ import {
   strictRiichiKan,
   type ScoreContext,
 } from "../backend/src/rules.ts";
-import { kind, type Seat, type Win, type Meld } from "../shared/types.ts";
+import {
+  kind,
+  type Seat,
+  type Win,
+  type Meld,
+  type Option,
+} from "../shared/types.ts";
 import { replayEvent } from "../backend/src/history.ts";
 export function tiles(text: string): number[] {
   const used = new Map<number, number>(),
@@ -214,7 +220,10 @@ test("Single-yakuman variants keep their catalogue IDs and score one yakuman", (
     ["m11123456789995", "CHUUREN"],
   ]) {
     const win = score(context(shape))!;
-    assert.deepEqual(win.yaku.map((y) => y.yakuId), [id]);
+    assert.deepEqual(
+      win.yaku.map((y) => y.yakuId),
+      [id],
+    );
     assert.equal(win.yakumanMultiplier, 1);
   }
 });
@@ -277,6 +286,44 @@ test("R19: riichi locks discard to the drawn physical copy", () => {
   const o = selfOptions(g, 0).filter((o) => o.type === "DISCARD");
   assert.equal(o.length, 1);
   assert.equal(o[0].tile, 16);
+});
+test("discard waits stay private, preserve every five, and work after a call", () => {
+  const g = game();
+  const p = setHand(g, 0, "m123456p123s234p55", true);
+  const options = selfOptions(g, 0);
+  for (const type of ["DISCARD", "RIICHI_DISCARD"]) {
+    const choices = options.filter(
+      (o) => o.type === type && kind(o.tile!) === 13,
+    );
+    assert.deepEqual(
+      choices.map((o) => o.tile),
+      [52, 53],
+    );
+    assert.deepEqual(
+      choices.map((o) => o.waitKinds),
+      [[13], [13]],
+    );
+    assert.notEqual(choices[0].optionId, choices[1].optionId);
+  }
+  g.decisions[0]!.options = options;
+  assert(JSON.stringify(project(g, 0)).includes("waitKinds"));
+  assert(!JSON.stringify(project(g, 1)).includes("waitKinds"));
+  p.melds = [
+    {
+      meldId: "call",
+      type: "PON",
+      tiles: [108, 109, 110],
+      sourceSeat: 1,
+      sourceDiscardId: "taken",
+      calledTile: 108,
+      addedTile: null,
+    },
+  ];
+  p.tiles = tiles("m123456s234p55");
+  p.drawn = null;
+  const afterCall = selfOptions(g, 0, true);
+  assert(afterCall.every((o) => o.type === "DISCARD"));
+  assert.deepEqual(afterCall.find((o) => o.tile === 52)!.waitKinds, [13]);
 });
 test("R20: riichi kan rejects non-fourth-drawn copies", () => {
   assert.equal(strictRiichiKan(tiles("m1112345678999"), 16, 0, [], 0), false);
@@ -577,6 +624,34 @@ test("Fu details sum to exact fu and decomposition consumes each physical tile o
   }
 });
 
+test("winning normal five stays in the scored wait while the red five stays in its sequence", () => {
+  const w = score(context("m34567p123s789z11m5", { riichi: 1 }))!;
+  assert.deepEqual(w.decomposition!.groups.slice(1, 3), [
+    [8, 12, 17],
+    [16, 20, 24],
+  ]);
+});
+test("concealed triplet fu cannot be attributed to a chi containing the fourth copy", () => {
+  const w = score(
+    context("m222p456z555s44", {
+      melds: [
+        {
+          type: "CHI",
+          meldId: "chi",
+          tiles: [7, 8, 12],
+          calledTile: 12,
+          addedTile: null,
+          sourceSeat: 0,
+          sourceDiscardId: "d",
+        },
+      ],
+    }),
+  )!;
+  assert(w);
+  assert.deepEqual(w.decomposition!.groups.at(-1), [7, 8, 12]);
+  assert(w.fuDetails.some((x) => x.code === "MELD" && x.value === 4));
+  assert(!w.fuDetails.some((x) => x.meldId === "chi"));
+});
 function responseFixture(g: GameState, from: Seat, tile: number, kan = false) {
   g.phase = kan ? "KAN_RESPONSE" : "CALL_RESPONSE";
   g.window = {
@@ -617,6 +692,71 @@ function recorded(
     blocked: false,
   };
 }
+function offer(g: GameState, seat: Seat, option: Option) {
+  recorded(g, seat, "PASS");
+  const d = g.decisions[seat]!;
+  d.choice = null;
+  d.submittedRequestId = null;
+  d.options.push(option);
+}
+function competingCalls() {
+  const g = game();
+  noFirst(g);
+  g.players[0].drawn = null;
+  g.players[1].tiles = [0, 4, ...tiles("p123s123z11223")];
+  g.players[2].tiles = [9, 10, ...tiles("p456s456z44556")];
+  responseFixture(g, 0, 8);
+  offer(g, 1, { type: "CHI", optionId: "chi", consumedTiles: [0, 4] });
+  offer(g, 2, { type: "PON", optionId: "pon", consumedTiles: [9, 10] });
+  return g;
+}
+test("an accepted pon skips a pending chi, but a chi must wait for pon", () => {
+  for (const chiFirst of [true, false]) {
+    const g = competingCalls();
+    if (chiFirst) {
+      apply(g, 1, "chi");
+      assert.equal(g.phase, "CALL_RESPONSE");
+    }
+    apply(g, 2, "pon");
+    assert.equal(g.activeSeat, 2);
+    assert.equal(g.phase, "SELF_ACTION");
+    assert.deepEqual(g.players[2].melds[0].tiles, [9, 10, 8]);
+    assert.equal(g.players[1].melds.length, 0);
+    assert.equal(g.players[1].temporary, false);
+  }
+});
+test("a possible ron keeps pon open and a declined ron still sets furiten", () => {
+  const g = competingCalls();
+  offer(g, 3, { type: "RON", optionId: "ron" });
+  apply(g, 2, "pon");
+  assert.equal(g.phase, "CALL_RESPONSE");
+  timeout(g, 3);
+  assert.equal(g.players[3].temporary, true);
+  assert.equal(g.activeSeat, 2);
+  assert.equal(g.phase, "SELF_ACTION");
+});
+test("a ron skips calls but waits for every potential second and third ron", () => {
+  for (const count of [1, 2, 3]) {
+    const g = competingCalls();
+    for (const seat of [3, 2, 1].slice(0, count) as Seat[]) {
+      const p = setHand(g, seat, "m12456p123s234p55");
+      p.riichi = "ESTABLISHED";
+      offer(g, seat, { type: "RON", optionId: "ron" });
+    }
+    for (const seat of [3, 2, 1].slice(0, count) as Seat[]) {
+      assert.equal(g.phase, "CALL_RESPONSE");
+      apply(g, seat, "ron");
+    }
+    assert.equal(
+      g.lastResult!.reason,
+      count === 3 ? "ABORT_TRIPLE_RON" : "RON",
+    );
+    assert.deepEqual(
+      g.lastResult!.wins.map((w) => w.winnerSeat),
+      count === 3 ? [] : count === 2 ? [2, 3] : [3],
+    );
+  }
+});
 test("R17: ron on riichi declaration does not collect the declaration deposit", () => {
   const g = game();
   noFirst(g);
@@ -710,7 +850,12 @@ test("R25: robbed fourth added kan preserves pon, indicators and rinshan count",
 test("Adding the fourth tile keeps the earlier replay event a three-tile pon", () => {
   const g = game();
   const wall = Array.from({ length: 136 }, (_, i) => i);
-  for (const [index, tile] of [[1, 132], [5, 133], [52, 134], [56, 135]]) {
+  for (const [index, tile] of [
+    [1, 132],
+    [5, 133],
+    [52, 134],
+    [56, 135],
+  ]) {
     const old = wall.indexOf(tile);
     [wall[old], wall[index]] = [wall[index], wall[old]];
   }
@@ -734,8 +879,10 @@ test("Adding the fourth tile keeps the earlier replay event a three-tile pon", (
   }
   assertInvariants(g);
   const original = g.events.find((e) => e.type === "CALL_RESOLVED")!;
-  const pon = original.data as { meld: Meld };
-  const kan = g.events.find((e) => e.type === "KAN_COMMITTED")!.data as { meld: Meld };
+  const pon = original.data;
+  const kan = g.events.find((e) => e.type === "KAN_COMMITTED")!.data as {
+    meld: Meld;
+  };
   assert.equal(pon.meld.meldId, kan.meld.meldId);
   assert.equal(pon.meld.type, "PON");
   assert.deepEqual(pon.meld.tiles, [132, 133, 134]);

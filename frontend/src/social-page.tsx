@@ -1,14 +1,14 @@
 import React, { useRef, useState } from "react";
 import { Avatar } from "./Avatar";
-import { api } from "./api";
-import type { Room } from "../../shared/types";
-import {
-  readFriendInput,
-  friendLink,
-  type FriendSuggestion,
-  type Relationship,
-  type SocialPerson,
-  type SocialSnapshot,
+import { shareText } from "./share";
+import { api, createMutationClient } from "./api";
+import type { Room, SeatTransfer } from "../../shared/types";
+import { readFriendInput, friendLink } from "../../shared/friend-link";
+import type {
+  FriendSuggestion,
+  Relationship,
+  SocialPerson,
+  SocialSnapshot,
 } from "../../shared/social";
 const status = {
   WAITING: "在桌边等人",
@@ -34,8 +34,7 @@ export function SocialPage({
   error: string;
   room: Room | null;
   onJoined: (roomId: string) => Promise<void>;
-  /** Clears the way to a new seat; false means the player stays put. */
-  beforeJoin?: () => Promise<boolean>;
+  beforeJoin?: () => Promise<SeatTransfer | false | undefined>;
   invitesEnabled: boolean;
   /** A friend code arriving from a shared `?friend=` link. */
   initialCode?: string;
@@ -47,9 +46,11 @@ export function SocialPage({
       /^\d+$/.test(initialCode) ? initialCode : "",
     ),
     [found, setFound] = useState<
-      (SocialPerson & { relationship: Relationship }) | null
+      (SocialPerson & { relationship: Relationship; revision?: number }) | null
     >(null),
+    [lookingUp, setLookingUp] = useState(false),
     [myUid, setMyUid] = useState<number | null>(null),
+    [manualLink, setManualLink] = useState(""),
     [suggestions, setSuggestions] = useState<FriendSuggestion[] | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -61,42 +62,39 @@ export function SocialPage({
       run: () => Promise<void>;
     } | null>(null);
   const live = useRef(true);
+  const lookupVersion = useRef(0);
   const revision = useRef(snapshot?.revision);
   revision.current = snapshot?.revision;
   React.useEffect(() => {
-    api<{ uid: number }>("/profile")
-      .then((p) => live.current && setMyUid(p.uid))
+    live.current = true;
+    const controller = new AbortController();
+    const { signal } = controller;
+    api<{ uid: number }>("/profile", "GET", undefined, {}, { signal })
+      .then((p) => !signal.aborted && setMyUid(p.uid))
       .catch(() => {});
+    return () => {
+      live.current = false;
+      controller.abort();
+    };
   }, []);
   // Recent tablemates; refetched whenever friendships or requests change.
   React.useEffect(() => {
-    api<{ items: FriendSuggestion[] }>("/friends/suggestions")
-      .then((r) => live.current && setSuggestions(r.items))
-      .catch(() => live.current && setSuggestions([]));
-  }, [snapshot?.revision]);
-  React.useEffect(
-    () => () => {
-      live.current = false;
-    },
-    [],
-  );
-  const pending = useRef(new Map<string, { body: string; id: string }>());
-  async function call(path: string, body: any = {}, method = "POST") {
-    const serialized = JSON.stringify(body),
-      previous = pending.current.get(path),
-      id = previous?.body === serialized ? previous.id : crypto.randomUUID();
-    pending.current.set(path, { body: serialized, id });
-    try {
-      const result = await api<any>(path, method, body, {
-        "Idempotency-Key": id,
+    const controller = new AbortController();
+    const { signal } = controller;
+    api<{ items: FriendSuggestion[] }>(
+      "/friends/suggestions",
+      "GET",
+      undefined,
+      {},
+      { signal },
+    )
+      .then((r) => !signal.aborted && setSuggestions(r.items))
+      .catch(() => {
+        if (!signal.aborted) setSuggestions([]);
       });
-      pending.current.delete(path);
-      return result;
-    } catch (e) {
-      if ((e as any).code) pending.current.delete(path);
-      throw e;
-    }
-  }
+    return () => controller.abort();
+  }, [snapshot?.revision]);
+  const [call] = useState(createMutationClient);
   async function run(fn: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -123,32 +121,56 @@ export function SocialPage({
     }
   }
   async function lookup(text: string) {
+    const version = ++lookupVersion.current;
     const input = readFriendInput(text);
     setFound(null);
+    setError("");
+    setMessage("");
+    setLookingUp(false);
     if (input && "legacy" in input) {
       // Links from before v4.4 carry a retired friend code.
       if (live.current)
         setMessage("好友码已经停用，现在按 UID 加好友。请朋友把 UID 发给你");
       return;
     }
-    if (!input) throw Error("UID 是 6 位以上的数字，请再核对一下");
-    if (live.current) setCode(String(input.uid));
-    const result = await call("/friends/lookup", { uid: input.uid });
-    if (live.current) setFound(result);
+    if (!input) {
+      setError("UID 是 6 位以上的数字，请再核对一下");
+      return;
+    }
+    setCode(String(input.uid));
+    setLookingUp(true);
+    const current = () => live.current && version === lookupVersion.current;
+    const startRevision = revision.current;
+    try {
+      const result = await call<SocialPerson & { relationship: Relationship }>(
+        "/friends/lookup",
+        { uid: input.uid },
+      );
+      if (current()) setFound({ ...result, revision: startRevision });
+    } catch (e) {
+      if (current()) setError((e as Error).message);
+    } finally {
+      if (current()) setLookingUp(false);
+    }
   }
   React.useEffect(() => {
     if (!initialCode) return;
     onCodeConsumed?.();
-    void run(() => lookup(initialCode));
+    void lookup(initialCode);
   }, []);
   /** Sends a request, or accepts theirs if they already asked. */
   async function addFriend(p: SocialPerson) {
-    const r = await call("/friend-requests", { uid: p.uid });
+    const r = await call<{ becameFriends?: boolean; alreadyFriends?: boolean }>(
+      "/friend-requests",
+      { uid: p.uid },
+    );
     if (!live.current) return;
     if (found?.uid === p.uid)
       setFound({
         ...found,
-        relationship: r.becameFriends || r.alreadyFriends ? "FRIEND" : "OUTGOING",
+        revision: revision.current,
+        relationship:
+          r.becameFriends || r.alreadyFriends ? "FRIEND" : "OUTGOING",
       });
     setMessage(
       r.becameFriends || r.alreadyFriends
@@ -198,12 +220,20 @@ export function SocialPage({
     );
   }
   async function actInvite(id: string, action: string, version: number) {
-    if (action === "accept" && beforeJoin && !(await beforeJoin())) return;
-    const result = await call("/room-invitations/" + id + "/" + action, {
-      expectedVersion: version,
-    });
-    if (action === "accept") await onJoined(result.roomId);
-    else setMessage(action === "cancel" ? "已撤回" : "已婉拒");
+    const transfer = action === "accept" ? await beforeJoin?.() : undefined;
+    if (transfer === false || !live.current) return;
+    const result = await call<{ roomId?: string }>(
+      "/room-invitations/" + id + "/" + action,
+      {
+        expectedVersion: version,
+        transfer,
+      },
+    );
+    if (!live.current) return;
+    if (action === "accept") {
+      if (!result.roomId) throw Error("未收到房间信息，请回到首页确认");
+      await onJoined(result.roomId);
+    } else setMessage(action === "cancel" ? "已撤回" : "已婉拒");
   }
   const card = (
     key: string,
@@ -223,6 +253,20 @@ export function SocialPage({
   const sentInvites = invitesEnabled ? (snapshot?.sentInvitations ?? []) : [];
   const receivedRequests = snapshot?.receivedRequests ?? [];
   const sentRequests = snapshot?.sentRequests ?? [];
+  // A friend may accept the request from another page while this result is open.
+  const foundRelationship: Relationship =
+    !found ||
+    !snapshot ||
+    found.revision === snapshot.revision ||
+    found.relationship === "SELF"
+      ? (found?.relationship ?? "NONE")
+      : snapshot.friends.some((p) => p.uid === found.uid)
+        ? "FRIEND"
+        : receivedRequests.some((r) => r.sender.uid === found.uid)
+          ? "INCOMING"
+          : sentRequests.some((r) => r.recipient.uid === found.uid)
+            ? "OUTGOING"
+            : "NONE";
   const pendingCount =
     (snapshot?.counts.requests ?? 0) +
     (invitesEnabled ? (snapshot?.counts.invitations ?? 0) : 0);
@@ -271,40 +315,59 @@ export function SocialPage({
               </span>
               <button
                 className="secondary"
-                onClick={() =>
-                  run(async () => {
-                    const link = friendLink(location.origin, myUid);
-                    if (navigator.share)
-                      await navigator
-                        .share({ title: "加我好友，来明烛一起打牌", url: link })
-                        .catch(() => navigator.clipboard.writeText(link));
-                    else await navigator.clipboard.writeText(link);
-                    setMessage("好友链接已复制，发给朋友，对方点开即可加你");
-                  })
-                }
+                onClick={async () => {
+                  const link = friendLink(
+                    location.origin + import.meta.env.BASE_URL,
+                    myUid,
+                  );
+                  setMessage("");
+                  setManualLink("");
+                  const result = await shareText(
+                    link,
+                    "加我好友，来明烛一起打牌",
+                  );
+                  if (!live.current) return;
+                  if (result === "copied")
+                    setMessage("好友链接已复制，发给朋友就能加你");
+                  if (result === "manual") setManualLink(link);
+                }}
               >
                 分享好友链接
               </button>
+              {manualLink && (
+                <label className="share-manual">
+                  请手动复制好友链接
+                  <input
+                    readOnly
+                    autoFocus
+                    value={manualLink}
+                    onFocus={(event) => event.target.select()}
+                  />
+                </label>
+              )}
             </div>
           )}
           <form
             className="friend-lookup"
             onSubmit={(e) => {
               e.preventDefault();
-              void run(() => lookup(lookupCode));
+              if (!busy && !lookingUp) void lookup(lookupCode);
             }}
           >
             <label>
               加好友
               <input
                 value={lookupCode}
+                disabled={busy}
                 onChange={(e) => {
+                  lookupVersion.current++;
+                  setLookingUp(false);
                   const text = e.target.value;
                   setFound(null);
                   // A pasted friend link looks itself up; typing keeps digits only.
                   if (/[?&]friend=/.test(text)) {
                     setCode("");
-                    void run(() => lookup(text));
+                    void lookup(text);
                   } else setCode(text.replace(/\D/g, "").slice(0, 15));
                 }}
                 placeholder="输入对方的 UID"
@@ -313,16 +376,16 @@ export function SocialPage({
                 spellCheck={false}
               />
             </label>
-            <button className="secondary" disabled={busy}>
-              查找
+            <button className="secondary" disabled={busy || lookingUp}>
+              {lookingUp ? "查找中…" : "查找"}
             </button>
           </form>
           {found &&
             card(
               "found",
               found,
-              <span>{relationNote(found.relationship)}</span>,
-              addButton(found, found.relationship),
+              <span>{relationNote(foundRelationship)}</span>,
+              addButton(found, foundRelationship),
             )}
           {suggestions && suggestions.length > 0 && (
             <section className="friend-suggestions">

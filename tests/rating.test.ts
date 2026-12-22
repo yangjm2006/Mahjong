@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -14,7 +14,13 @@ import {
   type RatingSeat,
 } from "../shared/rating.ts";
 import { BOT_LEVEL_LABELS, BOT_LEVELS, type Quad } from "../shared/types.ts";
-import { createGame, quad, type GameState } from "../backend/src/engine.ts";
+import {
+  createGame,
+  draftGame,
+  log,
+  quad,
+  type GameState,
+} from "../backend/src/engine.ts";
 import { attachRating, seatRating } from "../backend/src/rating.ts";
 import { summarize } from "../backend/src/history.ts";
 import { Store } from "../backend/src/store.ts";
@@ -178,24 +184,24 @@ function finishedGame(userIds: (string | null)[]): GameState {
   return g;
 }
 
-async function openStore() {
-  const dir = mkdtempSync(join(tmpdir(), "mj-rating-")),
-    saved = process.env.SQLITE_PATH;
-  process.env.SQLITE_PATH = join(dir, "rating.sqlite");
+async function openStore(dir: string) {
   const store = new Store();
-  await store.open();
+  await store.open({ sqlitePath: join(dir, "rating.sqlite") });
   await store.initV2();
-  const reopen = async () => {
-    process.env.SQLITE_PATH = join(dir, "rating.sqlite");
-    const s = new Store();
-    await s.open();
-    await s.initV2();
-    return s;
-  };
-  if (saved === undefined) delete process.env.SQLITE_PATH;
-  else process.env.SQLITE_PATH = saved;
-  return { store, reopen };
+  return store;
 }
+
+test("rating: settling a draft enriches its own final event only", () => {
+  const g = finishedGame(["a", "b", null, null]);
+  log(g, "MATCH_FINISHED", g.matchResult!);
+  const draft = draftGame(g);
+  attachRating(draft, () => INITIAL_RATING);
+  assert.ok(draft.matchResult?.ratingChanges);
+  assert.deepEqual(draft.events.at(-1)!.data, draft.matchResult);
+  assert.notEqual(draft.events.at(-1)!.data, draft.matchResult);
+  assert.equal(g.matchResult?.ratingChanges, undefined);
+  assert.deepEqual(g.events.at(-1)!.data, g.matchResult);
+});
 
 test("rating: ABORTED and unfinished matches are never rated", () => {
   const g = finishedGame(["a", null, null, null]);
@@ -228,8 +234,13 @@ test("rating: a 托管 or disconnected human seat is rated with the human's own 
   );
 });
 
-test("rating: settlement is atomic with the match and idempotent across saves and restarts", async () => {
-  const { store, reopen } = await openStore();
+test("rating: settlement is atomic with the match and idempotent across saves and restarts", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "mj-rating-"));
+  let store = await openStore(dir);
+  t.after(async () => {
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
   const g = finishedGame(["alice", null, null, "bob"]);
   const first = attachRating(g, () => INITIAL_RATING)!;
   const changes = structuredClone(g.matchResult!.ratingChanges!);
@@ -261,12 +272,12 @@ test("rating: settlement is atomic with the match and idempotent across saves an
   assert.equal(ratings.size, 2);
   await store.close();
 
-  const restarted = await reopen();
-  await restarted.commit([{ kind: "rating", id: g.matchId, data: first }]);
-  ratings = await restarted.ratings();
+  store = await openStore(dir);
+  await store.commit([{ kind: "rating", id: g.matchId, data: first }]);
+  ratings = await store.ratings();
   assert.equal(ratings.get("alice")!.rating, changes[0].after);
   assert.equal(ratings.get("alice")!.matches, 1);
-  const rows = await new Sql(null, restarted.sqlite).rows(
+  const rows = await new Sql(null, store.sqlite).rows(
     "SELECT user_id,before_rating,after_rating,delta FROM rating_changes ORDER BY seat",
   );
   assert.deepEqual(
@@ -281,16 +292,15 @@ test("rating: settlement is atomic with the match and idempotent across saves an
   const g2 = finishedGame(["alice", null, null, null]);
   const s2 = attachRating(g2, (id) => ratings.get(id)!.rating)!;
   await assert.rejects(
-    restarted.commit([
+    store.commit([
       { kind: "rating", id: g2.matchId, data: s2 },
       { kind: "history", id: g2.matchId, data: { broken: true } as never },
     ]),
   );
-  assert.equal((await restarted.ratings()).get("alice")!.matches, 1);
-  await restarted.commit([{ kind: "rating", id: g2.matchId, data: s2 }]);
+  assert.equal((await store.ratings()).get("alice")!.matches, 1);
+  await store.commit([{ kind: "rating", id: g2.matchId, data: s2 }]);
   assert.equal(
-    (await restarted.ratings()).get("alice")!.rating,
+    (await store.ratings()).get("alice")!.rating,
     changes[0].after + g2.matchResult!.ratingChanges![0].delta,
   );
-  await restarted.close();
 });

@@ -13,6 +13,32 @@ export function normalizeRoom(r: Room): Room {
   r.visibility ??= "PRIVATE";
   return r;
 }
+
+/** Normalize a freshly read snapshot and mark only actual changes for storage. */
+export function restoreRoom(r: Room, now: number) {
+  const previous = { ...r };
+  normalizeRoom(r);
+  let changed = (Object.keys(r) as (keyof Room)[]).some(
+    (key) => r[key] !== previous[key],
+  );
+  for (const m of r.slots) {
+    if (m?.participantKind !== "HUMAN") continue;
+    if (m.connected !== false) {
+      m.connected = false;
+      changed = true;
+    }
+    if (
+      r.status === "WAITING" &&
+      r.isRematchLobby &&
+      m.userId &&
+      r.offlineSince[m.userId] == null
+    ) {
+      r.offlineSince[m.userId] = now;
+      changed = true;
+    }
+  }
+  return changed;
+}
 export function normalizeGame(g: GameState): GameState {
   g.format ??= "EAST_ONLY";
   g.mode ??=

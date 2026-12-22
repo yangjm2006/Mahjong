@@ -1,5 +1,4 @@
 // Offline layout fixtures only: no server, database, account, or game mutations.
-import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createGame, quad, project } from "../backend/src/engine.ts";

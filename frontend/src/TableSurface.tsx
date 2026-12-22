@@ -1,13 +1,15 @@
 import { Avatar } from "./Avatar";
-import React, { memo, type CSSProperties } from "react";
+import { memo, type CSSProperties } from "react";
 import { type MatchView, type Seat, tileName } from "../../shared/types";
 import { Tile } from "./Tile";
 import { Melds } from "./Melds";
 import { LatestDiscard } from "./turn-feedback";
-import { seatStatus } from "./PlayerPlate";
-const wind = (w: string) =>
-  ({ EAST: "东", SOUTH: "南", WEST: "西", NORTH: "北" })[w] ?? w;
-export const TableSurface = memo(function TableSurface({ view: v }: { view: MatchView }) {
+import { seatStatus, windName as wind } from "./PlayerPlate";
+export const TableSurface = memo(function TableSurface({
+  view: v,
+}: {
+  view: MatchView;
+}) {
   const hand = v.hand,
     self = v.viewerSeat,
     own = hand.seats[self];
@@ -34,9 +36,9 @@ export const TableSurface = memo(function TableSurface({ view: v }: { view: Matc
         className={`opponent position-${relative} ${hand.activeSeat === s && hand.phase === "SELF_ACTION" ? "turn" : ""}`}
       >
         <div className="opponent-info">
-          <Avatar id={p.avatarId} />
+          <Avatar id={p.avatarId} bot={p.botLevel} />
           <span className="wind-badge">{wind(h.seatWind)}</span>
-          <span>
+          <span className="opponent-name" title={p.displayName}>
             {p.displayName}
             <small>{seatStatus(v, s)}</small>
           </span>
@@ -112,8 +114,10 @@ export const TableSurface = memo(function TableSurface({ view: v }: { view: Matc
           })}
         </div>
       </div>
-      <div className={`self-info ${hand.activeSeat === self && hand.phase === "SELF_ACTION" ? "turn" : ""}`}>
-        <Avatar id={v.players[self].avatarId} />
+      <div
+        className={`self-info ${hand.activeSeat === self && hand.phase === "SELF_ACTION" ? "turn" : ""}`}
+      >
+        <Avatar id={v.players[self].avatarId} bot={v.players[self].botLevel} />
         <span className="wind-badge">{wind(own.seatWind)}</span>
         <span>
           {v.players[self].displayName}

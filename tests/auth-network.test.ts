@@ -1,3 +1,4 @@
+import { reportPath } from "./report-path.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -121,14 +122,10 @@ test(
   { timeout: 120000 },
   async (t) => {
     const dir = mkdtempSync(join(tmpdir(), "mj-auth-net-")),
-      path = join(dir, "test.sqlite"),
-      saved = process.env.SQLITE_PATH;
-    process.env.SQLITE_PATH = path;
+      path = join(dir, "test.sqlite");
     const store = new Store();
-    await store.open();
+    await store.open({ sqlitePath: path });
     await store.initV2();
-    if (saved === undefined) delete process.env.SQLITE_PATH;
-    else process.env.SQLITE_PATH = saved;
     const config = {
       ...authConfig({}),
       enabled: true,
@@ -251,7 +248,8 @@ test(
         {
           cwd: resolve("."),
           env: {
-            ...process.env,
+            PATH: process.env.PATH,
+            DATABASE_URL: "",
             NODE_ENV: "test",
             FAST_TEST: "1",
             PORT: "3131",
@@ -301,8 +299,7 @@ test(
       const g = make(guest.token),
         a = make(owner.token),
         b = make(second.token);
-      let guestAccountToken = "",
-        savedReceipt: any,
+      let savedReceipt: any,
         matchId = "";
       await checked(
         "T02/T10/T12/T27: register keeps old identity, snapshots and bookmark; logout closes one session only",
@@ -320,7 +317,7 @@ test(
             flowId: guestCtx.flowId,
           });
           assert.equal(result.status, 200);
-          guestAccountToken = g.cookie;
+          assert.notEqual(g.cookie, priorCookie);
           await until(() => g.revoked);
           const me = await g.api("GET", "/me");
           assert.equal(me.data.userId, guest.identity.userId);
@@ -665,7 +662,7 @@ test(
         "server logs must not contain credentials",
       );
       writeFileSync(
-        "reports/v41-auth-network.json",
+        reportPath("v41-auth-network.json"),
         JSON.stringify(
           {
             at: new Date().toISOString(),

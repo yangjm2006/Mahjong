@@ -1,6 +1,10 @@
+import type { GameEvent, GameEventData } from "../../shared/replay.ts";
+export type { GameEvent } from "../../shared/replay.ts";
 import { randomInt, randomUUID } from "node:crypto";
 import {
   SEATS,
+  STARTING_POINTS,
+  pointChanges,
   WINDS,
   RULESET,
   kind,
@@ -96,21 +100,27 @@ export interface GameState {
   finishedAt: number | null;
   rngState: number | null;
 }
-export interface GameEvent {
-  eventId: string;
-  type: string;
-  handId: string;
-  at: number;
-  data: unknown;
+/**
+ * Mutations run on an isolated draft. Committed log entries are snapshots:
+ * append to the draft's own list, never modify an earlier entry in place.
+ */
+export function draftGame(g: GameState): GameState {
+  const { events, ...state } = g;
+  return { ...structuredClone(state), events: events.slice() };
 }
-export function log(g: GameState, type: string, data: unknown) {
+
+export function log<K extends keyof GameEventData, D extends GameEventData[K]>(
+  g: GameState,
+  type: K,
+  data: D,
+) {
   g.events.push({
     eventId: uid(),
     type,
     handId: g.handId,
     at: Date.now(),
-    data,
-  });
+    data: structuredClone(data),
+  } as GameEvent);
 }
 export function shuffled(random: (n: number) => number = randomInt): number[] {
   const a = Array.from({ length: 136 }, (_, i) => i);
@@ -153,7 +163,7 @@ export function createGame(
           ? (members[s].botPolicyVersion ?? BOT_POLICY_VERSION)
           : null,
       seat: s,
-      points: 25000,
+      points: STARTING_POINTS,
       desiredControl: members[s].participantKind === "BOT" ? "AI" : "HUMAN",
       tiles: [],
       drawn: null,
@@ -248,7 +258,7 @@ export function deal(g: GameState, preset?: number[], now = Date.now()) {
     roundNumber: g.roundNumber,
     honba: g.honba,
     kyotaku: g.kyotaku,
-    points: g.players.map((p) => p.points),
+    points: quad((s) => g.players[s].points),
   });
   draw(g, g.dealer, "INITIAL", now);
 }
@@ -321,7 +331,6 @@ function makeDecision(
   g: GameState,
   s: Seat,
   options: Option[],
-  now: number,
 ): InternalDecision {
   const p = g.players[s],
     owner =
@@ -366,7 +375,7 @@ function selfWindow(g: GameState, s: Seat, afterCall: boolean, now: number) {
     deadlineAt: now + 15000,
   };
   g.decisions = quad(() => null);
-  g.decisions[s] = makeDecision(g, s, selfOptions(g, s, afterCall), now);
+  g.decisions[s] = makeDecision(g, s, selfOptions(g, s, afterCall));
 }
 export function selfOptions(
   g: GameState,
@@ -380,7 +389,27 @@ export function selfOptions(
     p.riichi === "ESTABLISHED"
       ? [p.drawn!]
       : tiles.filter((t) => !p.restricted.includes(kind(t)));
-  for (const tile of discards) options.push(newOption("DISCARD", { tile }));
+  // Shape depends on tile kind. Keep separate actions for every physical copy
+  // (including red fives), but calculate its structural waits only once.
+  const byKind = new Map<number, number[]>();
+  const nearTenpai = shanten(tiles, p.melds, s) <= 0;
+  for (const tile of discards) {
+    const k = kind(tile);
+    if (nearTenpai && !byKind.has(k)) {
+      byKind.set(
+        k,
+        waits(
+          tiles.filter((t) => t !== tile),
+          p.melds,
+          s,
+        ),
+      );
+    }
+    const waitKinds = byKind.get(k);
+    options.push(
+      newOption("DISCARD", waitKinds?.length ? { tile, waitKinds } : { tile }),
+    );
+  }
   if (afterCall) return options;
   if (p.drawn !== null && winFor(g, s, p.drawn, null))
     options.push(newOption("TSUMO"));
@@ -389,12 +418,12 @@ export function selfOptions(
     closed(p.melds) &&
     p.points >= 1000 &&
     g.wall.length >= 4 &&
-    shanten(tiles, p.melds, s) <= 0
+    nearTenpai
   )
     for (const tile of discards) {
-      const rest = tiles.filter((t) => t !== tile);
-      if (waits(rest, p.melds, s).length)
-        options.push(newOption("RIICHI_DISCARD", { tile }));
+      const waitKinds = byKind.get(kind(tile));
+      if (waitKinds?.length)
+        options.push(newOption("RIICHI_DISCARD", { tile, waitKinds }));
     }
   if (
     !g.interrupted &&
@@ -512,7 +541,7 @@ function responseWindow(
   g.decisions = quad(() => null);
   for (const s of SEATS.filter((s) => s !== from)) {
     const opts = responseOptions(g, s, tile, from, kan);
-    if (opts.length > 1) g.decisions[s] = makeDecision(g, s, opts, now);
+    if (opts.length > 1) g.decisions[s] = makeDecision(g, s, opts);
   }
   if (!g.decisions.some(Boolean)) resolve(g, now);
 }
@@ -524,6 +553,51 @@ function consume(p: PlayerState, tiles: number[]) {
   p.drawn = null;
   p.drawSource = null;
 }
+
+interface Claim {
+  seat: Seat;
+  option: Option;
+}
+
+function claimPriority({ option }: Claim) {
+  if (option.type === "RON") return 3;
+  if (option.type === "PON" || option.type === "DAIMINKAN") return 2;
+  if (option.type === "CHI") return 1;
+  return 0;
+}
+
+/** Winning claims first, then ties in turn order from the discarder. */
+function compareClaims(from: Seat, a: Claim, b: Claim) {
+  return (
+    claimPriority(b) - claimPriority(a) ||
+    ((a.seat - from + 4) % 4) - ((b.seat - from + 4) % 4)
+  );
+}
+
+function submittedClaims(g: GameState) {
+  const claims: Claim[] = [];
+  for (const seat of SEATS) {
+    const option = g.decisions[seat]?.choice;
+    if (option && option.type !== "PASS") claims.push({ seat, option });
+  }
+  return claims.sort((a, b) => compareClaims(g.window!.actorSeat, a, b));
+}
+
+/** Never skip a possible second ron, third ron, or a pass that sets furiten. */
+function responsesComplete(g: GameState) {
+  const best = submittedClaims(g)[0];
+  return SEATS.every((seat) => {
+    const d = g.decisions[seat];
+    if (!d || d.choice) return true;
+    if (!best) return false;
+    return d.options.every(
+      (option) =>
+        option.type !== "RON" &&
+        compareClaims(g.window!.actorSeat, { seat, option }, best) > 0,
+    );
+  });
+}
+
 export function apply(
   g: GameState,
   s: Seat,
@@ -544,7 +618,7 @@ export function apply(
       else p.temporary = true;
     }
     log(g, "RESPONSE_RECORDED", { seat: s, option: o, requestId });
-    if (g.decisions.every((d) => !d || d.choice)) resolve(g, now);
+    if (responsesComplete(g)) resolve(g, now);
     return "RESPONSE_RECORDED";
   }
   const p = g.players[s];
@@ -662,8 +736,8 @@ function commitKan(g: GameState, s: Seat, now: number) {
   const meld = g.pendingKan?.baseMeldId
     ? g.players[s].melds.find((m) => m.meldId === g.pendingKan!.baseMeldId)
     : g.players[s].melds.at(-1);
-  log(g, "KAN_COMMITTED", { seat: s, meld: structuredClone(meld) });
-  log(g, "DORA_REVEALED", { tile: indicators(g).at(-1) });
+  log(g, "KAN_COMMITTED", { seat: s, meld });
+  log(g, "DORA_REVEALED", { tile: indicators(g).at(-1)! });
   draw(g, s, "RINSHAN", now);
 }
 export function resolve(g: GameState, now = Date.now()) {
@@ -672,13 +746,8 @@ export function resolve(g: GameState, now = Date.now()) {
     tile = kan
       ? g.pendingKan!.robbableTile
       : g.players[from].discards.at(-1)!.tile;
-  const claims = SEATS.filter((s) => g.decisions[s]?.choice).map((s) => ({
-    seat: s,
-    option: g.decisions[s]!.choice!,
-  }));
-  const ron = claims
-    .filter((c) => c.option.type === "RON")
-    .sort((a, b) => ((a.seat - from + 4) % 4) - ((b.seat - from + 4) % 4));
+  const claims = submittedClaims(g);
+  const ron = claims.filter((c) => c.option.type === "RON");
   if (ron.length === 3) {
     settle(g, "ABORT_TRIPLE_RON", [], now);
     return;
@@ -712,15 +781,8 @@ export function resolve(g: GameState, now = Date.now()) {
     settle(g, "ABORT_FOUR_WINDS", [], now);
     return;
   }
-  const calls = claims
-    .filter((c) => ["PON", "CHI", "DAIMINKAN"].includes(c.option.type))
-    .sort(
-      (a, b) =>
-        (a.option.type === "CHI" ? 1 : 0) - (b.option.type === "CHI" ? 1 : 0) ||
-        ((a.seat - from + 4) % 4) - ((b.seat - from + 4) % 4),
-    );
-  if (calls.length) {
-    const { seat, option: o } = calls[0],
+  if (claims.length) {
+    const { seat, option: o } = claims[0],
       p = g.players[seat],
       discard = g.players[from].discards.at(-1)!;
     const m: Meld = {
@@ -737,7 +799,7 @@ export function resolve(g: GameState, now = Date.now()) {
     discard.claimedByMeldId = m.meldId;
     notePao(g, seat, m);
     interrupt(g);
-    log(g, "CALL_RESOLVED", { seat, meld: structuredClone(m) });
+    log(g, "CALL_RESOLVED", { seat, meld: m });
     if (o.type === "DAIMINKAN") commitKan(g, seat, now);
     else {
       p.restricted = kuikaeKinds(o.type, o.consumedTiles!, tile);
@@ -993,7 +1055,7 @@ export function settle(
       reason: end,
       finalPoints: quad((s) => g.players[s].points),
       ranks: quad((s) => ranking.indexOf(s) + 1),
-      netPoints: quad((s) => g.players[s].points - 25000),
+      netPoints: quad((s) => g.players[s].points - STARTING_POINTS),
       replayAvailable: true,
     };
   } else {
@@ -1018,6 +1080,9 @@ export function settle(
     };
   }
   const reveal = wins.length ? wins.map((w) => w.winnerSeat) : tenpai;
+  const dealEvent = g.events.findLast((e) => e.type === "DEAL");
+  const dealt = dealEvent?.handId === g.handId ? dealEvent.data : null;
+  const pointsAfter = quad((s) => g.players[s].points);
   g.lastResult = {
     settlementId: uid(),
     handId: g.handId,
@@ -1038,8 +1103,11 @@ export function settle(
     pointsBefore: before,
     kyotakuBefore,
     transfers,
-    delta: quad((s) => g.players[s].points - before[s]),
-    pointsAfter: quad((s) => g.players[s].points),
+    delta: pointChanges(pointsAfter, before),
+    ...(dealt?.points && {
+      handDelta: pointChanges(pointsAfter, dealt.points),
+    }),
+    pointsAfter,
     kyotakuAfter: g.kyotaku,
     nextHand: next,
     matchEndReason: end,
@@ -1053,7 +1121,7 @@ export function settle(
   g.window = null;
   g.decisions = quad(() => null);
   log(g, "HAND_SETTLED", g.lastResult);
-  if (end) log(g, "MATCH_FINISHED", g.matchResult);
+  if (end) log(g, "MATCH_FINISHED", g.matchResult!);
 }
 export function advanceResult(g: GameState, now = Date.now()) {
   if (g.phase !== "HAND_RESULT") return;
@@ -1069,7 +1137,7 @@ export function advanceResult(g: GameState, now = Date.now()) {
   g.honba = next.honba;
   deal(g, undefined, now);
 }
-export function timeout(g: GameState, s: Seat, now = Date.now()) {
+export function timeoutOption(g: GameState, s: Seat) {
   const d = g.decisions[s];
   if (!d || d.choice) return;
   const p = g.players[s];
@@ -1082,7 +1150,11 @@ export function timeout(g: GameState, s: Seat, now = Date.now()) {
           .sort((a, b) => a.tile! - b.tile!)[0])
       : options.find((o) => o.type === "PASS");
   if (!o) throw Error("NO_TIMEOUT_OPTION");
-  apply(g, s, o.optionId, `timeout:${d.decisionId}`, now);
+  return o;
+}
+export function timeout(g: GameState, s: Seat, now = Date.now()) {
+  const o = timeoutOption(g, s);
+  if (o) apply(g, s, o.optionId, `timeout:${g.decisions[s]!.decisionId}`, now);
 }
 export function project(g: GameState, s: Seat): MatchView {
   const p = g.players[s],
@@ -1091,7 +1163,7 @@ export function project(g: GameState, s: Seat): MatchView {
   const event = g.events.findLast(
     (e) => e.handId === g.handId && e.type === "DISCARD",
   );
-  const last = event?.data as { seat: Seat; discardId: string } | undefined;
+  const last = event?.type === "DISCARD" ? event.data : undefined;
   const discard = last
     ? g.players[last.seat].discards.find((d) => d.discardId === last.discardId)
     : undefined;

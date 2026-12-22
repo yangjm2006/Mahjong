@@ -1,4 +1,3 @@
-import React from "react";
 import {
   AUTOPILOT_BOT_LEVEL,
   botLevelLabel,
@@ -11,7 +10,7 @@ import { TailBadge } from "./rating-view";
 export const windName = (w: string) =>
   ({ EAST: "东", SOUTH: "南", WEST: "西", NORTH: "北" })[w] ?? w;
 
-/** The level the AI plays this seat at: an AI 牌友's own, 中级 for a hosted human seat. */
+/** Human seats use the common autopilot level. */
 export const seatBotLevel = (v: MatchView, s: Seat) =>
   botLevelLabel(
     v.players[s].participantKind === "BOT"
@@ -22,19 +21,10 @@ export const seatBotLevel = (v: MatchView, s: Seat) =>
 /** One-line connection/control status shown under a player's name. */
 export function seatStatus(v: MatchView, s: Seat) {
   const p = v.players[s],
-    hand = v.hand,
     level = seatBotLevel(v, s);
-  return hand.phase === "SELF_ACTION" &&
-    hand.activeSeat === s &&
-    p.effectiveControl === "AI"
-    ? `${level}假想妖思考中…`
-    : p.participantKind === "BOT"
-      ? `假想妖 · ${level}`
-      : !p.connected
-        ? `暂离，${level}假想妖托管中`
-        : p.effectiveControl === "AI"
-          ? `${level}假想妖托管中`
-          : "在线";
+  if (p.participantKind === "BOT") return `${level}假想妖`;
+  if (!p.connected) return `离线 · ${level}托管`;
+  return p.effectiveControl === "AI" ? `${level}托管中` : "在线";
 }
 
 /** Compact seat plate for the 3D table's HUD. */
@@ -56,14 +46,16 @@ export function PlayerPlate({
       className={`player-plate ${turn ? "turn" : ""} ${className}`}
       data-seat={s}
     >
-      <Avatar id={p.avatarId} />
+      <Avatar id={p.avatarId} bot={p.botLevel} />
       <span className="wind-badge">{windName(h.seatWind)}</span>
-      <span className="player-plate-name">
+      <span className="player-plate-name" title={p.displayName}>
         {p.displayName}
         {p.participantKind === "HUMAN" && <TailBadge rating={p.rating} />}
         <small>
           {self
-            ? `你${v.self.desiredControl === "AI" ? `，${seatBotLevel(v, s)}假想妖托管中` : ""}${h.riichi !== "NONE" ? "，已立直" : ""}`
+            ? v.self.desiredControl === "AI"
+              ? `你 · ${seatBotLevel(v, s)}托管`
+              : "你"
             : seatStatus(v, s)}
         </small>
       </span>
