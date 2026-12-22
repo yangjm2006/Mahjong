@@ -134,6 +134,10 @@ async function snapshot(stage: string, width: number, height: number) {
     scrollWidth <= width + 1,
     name + " 横向溢出 " + (scrollWidth - width) + "px",
   );
+  if (stage === "room" || stage === "game") {
+    const bots = page.locator('main .profile-avatar[alt$="尾假想妖"]:visible');
+    assert.equal(await bots.count(), 3, name + " 应显示三位假想妖的头像");
+  }
   if (stage === "room" || stage === "empty") {
     const box = await button("开局").boundingBox();
     assert(
@@ -442,6 +446,19 @@ try {
       value,
     );
   }
+  const portrait = async (tail: string) => {
+    const image = page.locator(`.seat-avatar img[alt="${tail}尾假想妖"]`);
+    return image.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      return img.currentSrc;
+    });
+  };
+  const portraits = await Promise.all(["一", "六", "三"].map(portrait));
+  await page.getByLabel("4 号位假想妖档位").selectOption("MASTER");
+  portraits.push(await portrait("九"));
+  for (const src of portraits) assert.match(src, /\.svg$/);
+  assert.equal(new Set(portraits).size, 4);
+  checked("四档假想妖的矢量头像各不相同，换档后立即更新");
   await click("准备");
   await button("取消准备").waitFor();
   await snapshot("room", 320, 640);
@@ -455,6 +472,7 @@ try {
   await wait(".hand-panel");
   await wait(".table-layout");
   assert.equal(threeAssets.size, 0);
+  await snapshot("game", 320, 640);
   await snapshot("game", 390, 844);
   await page.setViewportSize({ width: 1366, height: 840 });
   await delay(350);

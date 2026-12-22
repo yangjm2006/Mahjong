@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <title>六尾假想妖</title>
+  <defs>
+    <radialGradient id="night">
+      <stop stop-color="#613c93"/><stop offset="1" stop-color="#181738"/>
+    </radialGradient>
+    <linearGradient id="storm" x1=".16" y1=".08" x2=".52" y2="1">
+      <stop stop-color="#eeefff"/><stop offset=".34" stop-color="#ad93ff"/><stop offset=".74" stop-color="#7150cf"/><stop offset="1" stop-color="#372478"/>
+    </linearGradient>
+    <linearGradient id="mane" x2="0" y2="1">
+      <stop stop-color="#3f3679"/><stop offset=".38" stop-color="#211e48"/><stop offset="1" stop-color="#0b102b"/>
+    </linearGradient>
+    <linearGradient id="frost" x2=".3" y2="1">
+      <stop stop-color="#fffdfc"/><stop offset=".46" stop-color="#c9ecff"/><stop offset="1" stop-color="#749cf5"/>
+    </linearGradient>
+    <g id="brushes">
+      <g stroke="#130f31" stroke-width="6" stroke-linejoin="round" fill="url(#storm)">
+        <path d="M113 113C54 80 59 45 86 12C83 43 131 28 113 113Z"/>
+        <path d="M103 157C74 135 10 137 32 48C43 87 92 45 103 157Z"/>
+        <path d="M96 199C58 202 7 189 8 109C32 143 70 103 96 199Z"/>
+      </g>
+      <path fill="#f4faff" d="M84 20C89 39 108 41 110 65L95 53L96 73L80 55L73 61Q69 42 84 20M33 56C43 76 69 73 79 91L57 84L64 103L39 85L35 93Q29 81 33 56M12 119C28 137 49 123 64 143L42 141L54 158L24 143L27 157Q15 144 12 119"/>
+      <path fill="#6035bf" d="M82 39Q90 74 114 89L98 72L107 75ZM39 76L86 127L50 108L65 111ZM19 135Q47 175 86 184L55 165L62 176Z"/>
+      <path fill="#b98dff" d="M84 58L94 83L85 76L104 100ZM19 143Q41 179 72 182Q38 184 19 143M33 88Q42 109 67 122Q40 115 33 88"/>
+    </g>
+    <g id="mask">
+      <!-- High notched ears, heavy silver whiskers and a hooked brow. -->
+      <path fill="url(#mane)" stroke="#11132c" stroke-width="6" stroke-linejoin="round" d="M120 86L105 72L102 90L91 81L93 99L49 61L56 105L51 100L66 136L35 145L51 160L27 168L57 184L49 199L82 196L76 218L101 205L120 230"/>
+      <path d="M91 104L54 70L60 99L60 84L77 105Z" fill="#a4affc"/>
+      <path d="M64 91L80 110L65 106L77 121Z" fill="#e275b5"/>
+      <path d="M120 101L107 84L107 103L99 96L110 118L120 129Z" fill="#6040aa"/>
+      <path fill="url(#frost)" d="M120 174L87 153L91 147L49 128L59 145L38 146L68 161L38 167L71 182L62 192L97 186L92 195L120 203"/>
+      <path fill="#7088d9" d="M42 148L70 156L77 168L56 161L74 163ZM44 169L78 173L71 167L101 181L78 178L85 184Z"/>
+      <path fill="#201a46" d="M120 180L102 159L79 154L86 164L63 158L84 173L71 174L113 187Z"/>
+      <path fill="#0c1029" d="M120 148L55 109L69 141Q73 155 104 155L101 164L120 171Z"/>
+      <path d="M109 148L67 123Q73 157 109 148Z" fill="#ff8728"/>
+      <path d="M104 146L72 129Q79 151 104 146Z" fill="#ffec70"/>
+      <path d="M84 133L94 137L89 148Z" fill="#41162a"/>
+      <path d="M111 145L69 123L80 124L51 109L81 113L73 104L95 115Z" fill="#e4f8ff"/>
+      <path d="M111 145L99 124L74 115L89 126L81 126Z" fill="#87bcff"/>
+      <path d="M85 154L62 142L68 151L58 146L72 161L70 154Z" fill="#684de0"/>
+    </g>
+  </defs>
+  <circle cx="120" cy="120" r="120" fill="url(#night)"/>
+  <circle cx="120" cy="120" r="113" stroke="#8867d1" stroke-width="2" fill="none"/>
+  <use href="#brushes"/><use href="#brushes" transform="translate(240) scale(-1 1)"/>
+  <g transform="translate(120 233) scale(.87 .94) translate(-120 -233)">
+    <path d="M120 82L165 119L175 180L120 232L65 180L75 119Z" fill="url(#mane)"/>
+    <use href="#mask"/><use href="#mask" transform="translate(240) scale(-1 1)"/>
+    <path fill="#bdbbff" d="M98 97L114 101L109 85L120 60L131 85L126 101L142 97L120 128Z"/>
+    <path fill="#5432a4" d="M120 72L113 87L120 111L127 87Z"/>
+    <path fill="#ffe170" d="M120 80L115 89L120 102L125 89Z"/>
+    <path fill="#10112c" d="M120 140L106 153L109 159L82 171L91 185L103 207L120 212L137 207L149 185L158 171L131 159L134 153Z"/>
+    <path fill="#892945" d="M100 179Q120 169 140 179L130 194H110Z"/>
+    <path fill="#fc89a1" d="M112 193L106 185Q120 177 134 185L128 193Z"/>
+    <path fill="#fffcee" d="M92 172L107 175L103 195ZM148 172L133 175L137 195Z"/>
+    <path fill="url(#frost)" d="M82 176L108 153H132L158 176L137 173L120 179L103 173ZM102 196L120 200L138 196L120 209Z"/>
+    <path fill="#0c122d" d="M105 158Q120 154 135 158Q132 169 120 172Q108 169 105 158Z"/>
+    <path d="M111 160Q120 157 129 160L120 163Z" fill="#777cbd"/>
+    <path fill="#8763ee" d="M81 201L103 213L97 201L120 218L143 201L137 213L159 201L120 234Z"/>
+    <path d="M120 211L128 221L120 231L112 221Z" fill="#d2f3ff"/>
+  </g>
+</svg>

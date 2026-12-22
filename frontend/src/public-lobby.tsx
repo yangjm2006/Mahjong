@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import type {
-  MatchFormat,
-  MatchQueueStatus,
-  PublicLobby,
+import {
+  botLevelLabel,
+  type MatchFormat,
+  type MatchQueueStatus,
+  type PublicLobby,
 } from "../../shared/types";
 import { Avatar } from "./Avatar";
 import { formatName } from "./match-labels";
@@ -134,29 +135,27 @@ export function PublicTables({
                   <span>{formatName(r.format)}</span>
                 </div>
                 <div className="public-seats" aria-label={`${humans} 人已入座`}>
-                  {r.seats.map((s, i) => (
-                    <span
-                      key={i}
-                      className={`public-seat ${s ? s.participantKind.toLowerCase() : "empty"}`}
-                      title={
-                        s
-                          ? s.participantKind === "BOT"
-                            ? `${s.displayName}（假想妖，来人即让座）`
-                            : s.displayName
-                          : "空座"
-                      }
-                    >
-                      {s ? (
-                        s.participantKind === "BOT" ? (
-                          <Avatar bot={s.botLevel} label={s.displayName} />
-                        ) : (
-                          <Avatar id={s.avatarId} label={s.displayName} />
-                        )
-                      ) : (
-                        ""
-                      )}
-                    </span>
-                  ))}
+                  {r.seats.map((s, i) => {
+                    const isBot = s?.participantKind === "BOT";
+                    const label = isBot
+                      ? `${s.displayName}（${botLevelLabel(s.botLevel)}假想妖，来人即让座）`
+                      : (s?.displayName ?? "空座");
+                    return (
+                      <span
+                        key={i}
+                        className={`public-seat ${s ? s.participantKind.toLowerCase() : "empty"}`}
+                        title={label}
+                      >
+                        {s && (
+                          <Avatar
+                            id={s.avatarId}
+                            bot={isBot ? s.botLevel : null}
+                            label={label}
+                          />
+                        )}
+                      </span>
+                    );
+                  })}
                 </div>
                 <span className="public-open">还能坐 {r.openSeats} 人</span>
                 <button

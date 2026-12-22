@@ -22,7 +22,13 @@ export const seatBotLevel = (v: MatchView, s: Seat) =>
 export function seatStatus(v: MatchView, s: Seat) {
   const p = v.players[s],
     level = seatBotLevel(v, s);
-  if (p.participantKind === "BOT") return `${level}假想妖`;
+  if (p.participantKind === "BOT")
+    return (
+      <>
+        {level}
+        <span className="bot-suffix">假想妖</span>
+      </>
+    );
   if (!p.connected) return `离线 · ${level}托管`;
   return p.effectiveControl === "AI" ? `${level}托管中` : "在线";
 }

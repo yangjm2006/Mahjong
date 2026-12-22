@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <title>九尾假想妖</title>
+  <defs>
+    <radialGradient id="eclipse">
+      <stop stop-color="#ba4527"/><stop offset=".68" stop-color="#662038"/><stop offset="1" stop-color="#2b132a"/>
+    </radialGradient>
+    <linearGradient id="flame" x1=".22" y1=".08" x2=".55" y2="1">
+      <stop stop-color="#fff1a8"/><stop offset=".43" stop-color="#ffb739"/><stop offset=".8" stop-color="#e35822"/><stop offset="1" stop-color="#9a1726"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#fffbd0"/><stop offset=".34" stop-color="#ffde74"/><stop offset=".75" stop-color="#f58d1e"/><stop offset="1" stop-color="#ffdf71"/>
+    </linearGradient>
+    <linearGradient id="ivory" x1=".5" y1="0" x2=".5" y2="1">
+      <stop stop-color="#ffe2a1"/><stop offset=".28" stop-color="#fffce5"/><stop offset=".75" stop-color="#fffdf0"/><stop offset="1" stop-color="#eabe88"/>
+    </linearGradient>
+    <g id="train">
+      <!-- Four outward curls on each side of the central plume. -->
+      <g fill="url(#flame)" stroke="#4b1426" stroke-linejoin="round" stroke-width="5">
+        <path d="M118 127Q105 106 77 87C52 70 59 47 69 19C72 42 109 28 107 77Z"/>
+        <path d="M99 144C70 112 19 123 29 54C40 76 79 47 94 114Z"/>
+        <path d="M85 172C48 170 4 152 8 103C30 126 56 85 81 149Z"/>
+        <path d="M109 208C60 218 40 209 19 162C39 178 47 137 84 169Z"/>
+      </g>
+      <g fill="#fffee6">
+        <path d="M70 27C72 37 94 40 99 59L85 51L93 78L74 62L73 73Q60 60 70 27"/>
+        <path d="M32 61C46 74 65 65 76 89L59 83L68 99L46 89L51 100Q34 87 32 61"/>
+        <path d="M12 108C26 119 46 107 59 127L40 126L56 142L29 134L39 145Q19 137 12 108"/>
+        <path d="M25 166C46 173 46 149 75 166L55 173L74 180L48 186L62 193Q40 193 25 166"/>
+      </g>
+      <path d="M72 42Q70 79 105 92Q82 73 72 42M39 74Q53 109 84 110Q58 97 39 74M22 121Q40 150 73 150Q50 144 22 121M38 176Q67 204 93 190Q71 197 38 176" fill="#f79721"/>
+      <path d="M72 56Q80 85 104 91L93 90L106 102Q77 93 72 56M32 78Q49 106 71 106L68 110L86 112Q45 115 32 78M24 131Q41 159 74 151L59 147L61 151Q40 144 24 131M38 185Q53 207 89 199L69 193L73 197Q59 198 38 185" fill="#cd3920"/>
+    </g>
+    <g id="face">
+      <path fill="url(#ivory)" stroke="#48162b" stroke-width="5" stroke-linejoin="round" d="M120 94Q103 93 92 103Q78 86 47 79Q48 110 65 137L50 146L64 155L49 170L70 169L67 180L91 178Q108 199 120 199"/>
+      <path fill="#fbc365" d="M52 86L69 132L62 143L76 139L89 111Z"/>
+      <path fill="#51182a" d="M54 87Q81 98 87 114L74 110L79 125Q65 119 54 87"/>
+      <path fill="#d93927" d="M60 94L81 109L71 106L74 115Z"/>
+      <path fill="#bd2024" d="M71 115L104 136L100 124L114 150L92 136L75 129L86 131Z"/>
+      <path fill="#401127" d="M112 156Q97 137 69 129L77 140L70 137Q82 164 112 156"/>
+      <path fill="#ffad18" d="M80 138Q95 142 106 153Q87 156 80 138"/>
+      <path fill="#52142c" d="M89 141L98 143L96 154Z"/>
+      <path fill="#c82124" d="M61 148L83 153L70 156ZM66 167Q87 154 103 161Q91 162 81 169L85 163Z"/>
+      <path fill="#e69836" d="M59 168Q74 163 88 168L77 170L74 176L88 174L89 168L105 181Q86 172 63 179L69 170Z"/>
+      <path d="M93 112L110 121L101 120L107 129Z" fill="#f8a438"/>
+    </g>
+    <g id="tassel" stroke-linejoin="round">
+      <path d="M0 0V24" stroke="#541020" stroke-width="7"/>
+      <path d="M0 0V24" stroke="#fcc24e" stroke-width="3"/>
+      <path d="M0 12L8 23L0 36L-8 23Z" fill="#f6b331" stroke="#511127" stroke-width="3"/>
+      <path d="M0 17L4 23L0 30L-4 23Z" fill="#fff8b1"/>
+    </g>
+  </defs>
+  <circle cx="120" cy="120" r="120" fill="url(#eclipse)"/>
+  <circle cx="120" cy="120" r="113" fill="none" stroke="#cb8051" stroke-width="2"/>
+  <path d="M120 6C123 25 165 44 120 103C75 44 117 25 120 6Z" fill="url(#flame)" stroke="#4b1426" stroke-width="5"/>
+  <path fill="#fffde2" d="M120 13Q128 32 138 44L129 40L120 65L111 40L102 44Q112 32 120 13"/>
+  <path fill="#fa9521" d="M120 31L125 50L120 72L115 50Z"/>
+  <use href="#train"/><use href="#train" transform="translate(240) scale(-1 1)"/>
+  <circle cx="120" cy="137" r="64" stroke="#601b28" stroke-width="7" fill="#8f2026"/>
+  <circle cx="120" cy="137" r="64" stroke="url(#gold)" stroke-width="3" fill="none"/>
+  <path fill="url(#ivory)" stroke="#4b1328" stroke-width="5" d="M120 226Q81 229 54 201Q71 197 84 169H156Q169 197 186 201Q159 229 120 226Z"/>
+  <path d="M66 204Q97 201 120 181Q143 201 174 204L149 213L166 216L142 221L120 235L98 221L74 216L91 213Z" fill="#861932" stroke="#451227" stroke-width="4"/>
+  <path d="M68 199Q102 203 120 226Q138 203 172 199Q149 214 120 234Q91 214 68 199" fill="url(#gold)"/>
+  <path fill="url(#ivory)" d="M105 99H135L129 194L120 198L111 194Z"/>
+  <g transform="translate(6 -4) scale(.95 1.025)">
+    <use href="#face"/><use href="#face" transform="translate(240) scale(-1 1)"/>
+  </g>
+  <!-- Crown and flame-shaped forehead seal. -->
+  <path fill="url(#gold)" stroke="#541526" stroke-width="4.5" stroke-linejoin="round" d="M120 118C109 95 79 104 76 67L104 91L96 61L111 75L120 48L129 75L144 61L136 91L164 67C161 104 131 95 120 118Z"/>
+  <path fill="#941528" d="M89 88L111 98L120 69L129 98L151 88L120 111Z"/>
+  <path d="M120 77L132 97L120 114L108 97Z" fill="#eb3920" stroke="#fff5a7" stroke-width="4"/>
+  <path fill="#fff4c4" d="M120 85L124 95L120 103L116 95Z"/>
+  <path fill="#c91b22" d="M120 116L128 129L120 147L112 129Z"/>
+  <path d="M106 169Q120 164 134 169Q130 178 120 179Q110 178 106 169" fill="#3c1023"/>
+  <path d="M111 182L120 177L129 182L120 181Z" fill="#81102a"/>
+  <use href="#tassel" x="69" y="172"/><use href="#tassel" x="171" y="172"/>
+  <path d="M120 194L132 207L120 223L108 207Z" fill="#ffcc54" stroke="#56192b" stroke-width="4"/>
+  <path fill="#cf2224" d="M120 199L126 207L120 215L114 207Z"/>
+</svg>

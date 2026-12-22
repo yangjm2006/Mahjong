@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <title>一尾假想妖</title>
+  <defs>
+    <linearGradient id="pine" x2="0" y2="1">
+      <stop stop-color="#327868"/><stop offset="1" stop-color="#0a3440"/>
+    </linearGradient>
+    <linearGradient id="fur" x2=".15" y2="1">
+      <stop stop-color="#ffcd63"/><stop offset=".58" stop-color="#f99138"/><stop offset="1" stop-color="#d85b29"/>
+    </linearGradient>
+    <linearGradient id="brush" x1=".86" y1=".1" x2=".52" y2="1">
+      <stop stop-color="#ffb73f"/><stop offset=".52" stop-color="#f4882f"/><stop offset="1" stop-color="#c14629"/>
+    </linearGradient>
+    <g id="eye">
+      <ellipse rx="12.5" ry="15.5" fill="#321f29"/>
+      <path d="M-9 3 Q0 13 9 3 C8 16-8 17-9 3" fill="#b66125"/>
+      <circle cx="-4" cy="-6" r="4.6" fill="#fff"/>
+      <circle cx="5" cy="2" r="2" fill="#fff3c4"/>
+    </g>
+    <path id="spark" d="M0-9Q1-1 7 0Q1 1 0 9Q-1 1-7 0Q-1-1 0-9" fill="#fdf2ad"/>
+  </defs>
+  <circle cx="120" cy="120" r="120" fill="url(#pine)"/>
+  <circle cx="120" cy="120" r="113" fill="none" stroke="#b5e3af" stroke-opacity=".42" stroke-width="2"/>
+  <g fill="#b5e3bf">
+    <circle cx="18" cy="89" r="3"/><circle cx="61" cy="34" r="2.5"/><circle cx="144" cy="14" r="2"/>
+    <circle cx="165" cy="56" r="2.6"/><circle cx="194" cy="87" r="2.7"/>
+  </g>
+  <use href="#spark" x="90" y="29"/><use href="#spark" transform="translate(112 42) scale(.6)"/>
+  <use href="#spark" x="23" y="112"/>
+  <!-- A single plume curls around the cub and under its paws. -->
+  <g stroke="#362730" stroke-width="5" stroke-linejoin="round">
+    <path fill="url(#fur)" d="M43 189Q49 135 104 129Q164 125 175 202Q104 243 43 189Z"/>
+    <path fill="url(#brush)" d="M48 186C70 168 143 202 168 158C195 111 150 94 177 35C175 65 218 71 219 122L227 111C235 177 187 235 115 231Q72 226 50 207Q39 197 48 186Z"/>
+  </g>
+  <path fill="#ffbe4a" d="M72 193Q186 216 199 120Q201 184 151 203Q196 196 216 146C205 208 111 247 72 193"/>
+  <path fill="#fffae4" d="M175 46C180 70 220 79 216 132L225 121Q225 132 222 142L207 127L207 149L190 133L184 148Q184 129 174 120Q162 80 175 46"/>
+  <path fill="#ffd78a" d="M174 61Q168 93 193 118L184 115L190 133L184 148Q184 129 174 120Q164 88 174 61"/>
+  <path fill="#fff6d4" d="M53 169L90 145L148 158L122 197L102 193L76 201Z"/>
+  <!-- Ears, forelock and cheek tufts. -->
+  <g transform="rotate(-8 95 111)">
+    <path d="M36 102Q24 70 46 37Q77 47 85 72M110 71Q129 42 153 39Q169 76 154 107" fill="#452634" stroke="#342531" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M39 99Q33 69 46 49Q72 55 80 78L121 76Q128 59 149 51Q161 73 151 102" fill="#ffb049"/>
+    <path d="M47 97Q40 76 48 58Q68 69 69 87L128 82Q134 68 146 61Q152 76 145 99" fill="#a94236"/>
+    <path d="M48 96L47 76L56 81L56 72L71 89L126 91L142 72L139 82L147 77L144 99" fill="#ffcd97"/>
+    <path fill="url(#fur)" stroke="#352631" stroke-width="5" stroke-linejoin="round" d="M35 105Q44 74 78 68L72 57Q91 57 99 65L112 56L110 68Q145 76 154 108L165 115L158 119L173 130L160 137L165 142Q146 147 132 158Q95 181 58 157Q42 146 25 142L30 137L17 130L32 119L25 115Z"/>
+    <path d="M31 112L40 111Q45 87 75 77L66 76Q47 82 39 106ZM151 111Q140 82 119 79L130 76Q147 86 153 106L160 114Z" fill="#ffcc68"/>
+    <path d="M23 130L40 119Q62 119 77 136Q96 126 113 136Q128 118 151 119L167 130L154 137L158 141Q147 143 131 155Q94 178 59 154Q44 143 32 141L36 137Z" fill="#fff9e6"/>
+    <path d="M43 108Q50 95 61 95L54 105ZM147 108Q140 95 129 95L136 105Z" fill="#c95428"/>
+    <path d="M64 93Q68 80 79 90Q79 97 64 93M126 93Q122 80 111 90Q111 97 126 93" fill="#fff8d5"/>
+    <use href="#eye" x="65" y="114"/><use href="#eye" x="125" y="114"/>
+    <path fill="#381f29" d="M85 130Q95 126 105 130Q106 137 95 140Q84 137 85 130M83 140Q95 147 107 140Q106 155 95 156Q84 155 83 140"/>
+    <path fill="#fa8a78" d="M88 149Q95 145 102 149Q96 158 88 149"/>
+    <g fill="#f58462"><ellipse cx="47" cy="131" rx="10" ry="4.8"/><ellipse cx="143" cy="131" rx="10" ry="4.8"/></g>
+  </g>
+  <path d="M56 171Q93 190 137 162" fill="none" stroke="#19353b" stroke-width="13"/>
+  <path d="M57 170Q93 187 137 161" fill="none" stroke="#42afa0" stroke-width="7"/>
+  <circle cx="103" cy="185" r="13" fill="#ffcb43" stroke="#472b23" stroke-width="4"/>
+  <path d="M94 183Q103 178 112 183" fill="none" stroke="#fff4a6" stroke-width="4"/>
+  <path d="M101 198V193A3.6 3.6 0 1 1 105 193V198" fill="#5e3723"/>
+  <g fill="#fff6da" stroke="#48252a" stroke-width="4.5" stroke-linejoin="round">
+    <path d="M47 193C41 174 62 167 75 176C89 190 77 204 67 202Q55 205 47 193Z"/>
+    <path d="M131 177C137 161 159 157 164 175C168 191 127 205 131 177Z"/>
+  </g>
+  <path d="M58 193L61 200M67 192L71 199M143 184L146 191M152 180L156 187" stroke="#c67b50" stroke-linecap="round" stroke-width="3"/>
+</svg>

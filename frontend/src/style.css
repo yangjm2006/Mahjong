@@ -1025,7 +1025,10 @@ dialog.modal::backdrop, .leave-dialog::backdrop { background: var(--color-scrim)
   .opponent-info strong { font-size: var(--text-sm); }
   .table-layout .profile-avatar, .table-layout .wind-badge { width: 22px; height: 22px; font-size: var(--text-xs); }
   .table-layout .opponent-name { flex-basis: 34px; }
-  .opponent-name small { font-size: var(--text-2xs); }
+  .opponent-name small { font-size: var(--text-2xs); container-type: inline-size; }
+  @container (width < 5em) {
+    .opponent-name .bot-suffix { display: none; }
+  }
   .opponent-backs .tile { flex-basis: 10px; height: 14px; border-bottom-width: 1px; }
   .opponent .riichi-label { position: absolute; right: 0; top: 34px; min-height: 16px; font-size: var(--text-2xs); }
   .table-layout .table-center { padding: var(--space-2xs); gap: var(--space-3xs); }
@@ -1063,9 +1066,9 @@ dialog.modal::backdrop, .leave-dialog::backdrop { background: var(--color-scrim)
   .table-layout .dora small { flex: auto; }
   .opponent-backs { margin-top: 0; }
   .opponent-backs .tile { height: 10px; }
-  .table-layout .opponent-info { gap: var(--space-3xs); }
+  .table-layout .opponent-info { gap: var(--space-3xs); flex-wrap: nowrap; }
   .table-layout .opponent-info strong { font-size: var(--text-xs); }
-  .table-layout .opponent-info .profile-avatar { display: none; }
+  .table-layout .opponent-info .profile-avatar { width: 20px; height: 20px; }
   .hand-rack { padding-block: 0 var(--space-2xs); }
 }
 

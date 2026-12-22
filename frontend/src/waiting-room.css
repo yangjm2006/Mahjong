@@ -77,6 +77,10 @@
 .room-buttons button { min-width: 112px; min-height: 44px; font-size: var(--text-md); }
 .room-footnote { margin-top: var(--space-sm); font-size: var(--text-xs); line-height: 1.7; color: var(--color-muted); }
 
+@media (min-width: 1081px) {
+  .seat-avatar, .seat-avatar .profile-avatar { width: 72px; height: 72px; }
+}
+
 @media (max-width: 1080px) {
   .seats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .seat-card { min-height: 0; }
@@ -116,8 +120,8 @@
 }
 
 @media (max-width: 365px) {
-  .seat-card:has(.seat-controls) .seat-avatar { display: none; }
-  .seat-card:has(.seat-controls) { grid-template-columns: 0 minmax(0,1fr) auto; column-gap: var(--space-2xs); }
+  .seat-card.empty:has(.seat-controls) .seat-avatar { display: none; }
+  .seat-card.empty:has(.seat-controls) { grid-template-columns: 0 minmax(0,1fr) auto; column-gap: var(--space-2xs); }
   .room-invite-label { font-size: var(--text-xs); }
   .room-invite strong { font-size: var(--text-md); }
 }
