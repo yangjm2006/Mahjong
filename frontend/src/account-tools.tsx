@@ -3,7 +3,7 @@ import { api, createMutationClient } from "./api";
 import { Avatar } from "./Avatar";
 import { AvatarUpload } from "./avatar-upload";
 import { shareText } from "./share";
-import { UPLOADED_AVATAR_PATTERN } from "../../shared/avatars";
+import { DEFAULT_AVATAR, UPLOADED_AVATAR_PATTERN } from "../../shared/avatars";
 import {
   nicknameInfo,
   NICKNAME_INPUT_LIMIT,
@@ -22,7 +22,7 @@ export function AccountTools({
 }) {
   const [profile, setProfile] = useState<SocialProfile | null>(null),
     [name, setName] = useState(""),
-    [avatar, setAvatar] = useState("bamboo"),
+    [avatar, setAvatar] = useState<string>(DEFAULT_AVATAR),
     [editing, setEditing] = useState(false),
     [uploading, setUploading] = useState(false),
     [revoking, setRevoking] = useState(false),
@@ -124,7 +124,10 @@ export function AccountTools({
       {profile && (
         <>
           <div className="profile-head">
-            <Avatar id={profile.avatarId} label="我的头像" />
+            <Avatar
+              id={editing ? avatar : profile.avatarId}
+              label={editing ? "头像预览" : "我的头像"}
+            />
             <div>
               <strong>{profile.displayName}</strong>
               <p>
@@ -221,37 +224,51 @@ export function AccountTools({
                     ? `名字每 24 小时可改一次，${renameAt} 之后可以再改。`
                     : `${nickname.length}/${NICKNAME_LIMIT} 字。名字每 24 小时可改一次。`)}
               </p>
-              <div className="avatar-grid" role="group" aria-label="选一个头像">
-                <button
-                  type="button"
-                  className="avatar-add"
-                  disabled={busy}
-                  onClick={() => {
-                    setMessage("");
-                    setUploading(true);
-                  }}
-                >
-                  <span aria-hidden="true">＋</span>
-                  <span>上传照片</span>
-                </button>
-                {[
-                  ...(UPLOADED_AVATAR_PATTERN.test(profile.avatarId)
-                    ? [{ id: profile.avatarId, name: "我的照片" }]
-                    : []),
-                  ...profile.avatars,
-                ].map((a) => (
+              <div
+                className="avatar-picker"
+                role="group"
+                aria-label="选一个头像"
+              >
+                <div className="avatar-tools">
+                  <span>头像</span>
+                  {UPLOADED_AVATAR_PATTERN.test(profile.avatarId) && (
+                    <button
+                      type="button"
+                      className="avatar-photo"
+                      disabled={busy}
+                      aria-pressed={avatar === profile.avatarId}
+                      onClick={() => setAvatar(profile.avatarId)}
+                    >
+                      <Avatar id={profile.avatarId} label="" />
+                      我的照片
+                    </button>
+                  )}
                   <button
                     type="button"
-                    key={a.id}
+                    className="text-button"
                     disabled={busy}
-                    className={avatar === a.id ? "selected" : ""}
-                    aria-pressed={avatar === a.id}
-                    onClick={() => setAvatar(a.id)}
+                    onClick={() => {
+                      setMessage("");
+                      setUploading(true);
+                    }}
                   >
-                    <Avatar id={a.id} label="" />
-                    <span>{a.name}</span>
+                    上传照片
                   </button>
-                ))}
+                </div>
+                <div className="avatar-grid">
+                  {profile.avatars.map((a) => (
+                    <button
+                      type="button"
+                      key={a.id}
+                      disabled={busy}
+                      aria-pressed={avatar === a.id}
+                      onClick={() => setAvatar(a.id)}
+                    >
+                      <Avatar id={a.id} label="" />
+                      <span>{a.name}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
               <p className="muted">在牌桌里时，资料要等离开后才能改。</p>
               <div className="actions">

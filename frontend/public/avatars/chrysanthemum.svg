@@ -1,1 +1,51 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#a57837"/><circle cx="32" cy="32" r="26" fill="none" stroke="#fff8df" stroke-opacity=".35"/><text x="32" y="44" text-anchor="middle" font-size="36" font-family="serif" fill="#fff8df">菊</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <title>秋菊</title>
+  <defs>
+    <clipPath id="disc"><circle cx="120" cy="120" r="114"/></clipPath>
+    <linearGradient id="sky" x1="1" y1="0" x2=".4" y2=".95">
+      <stop stop-color="#c3652d"/><stop offset="0.5" stop-color="#9e3424"/><stop offset="1" stop-color="#532032"/>
+    </linearGradient>
+    <linearGradient id="sunlit" x2="0" y2="1">
+      <stop stop-color="#fff5ab"/><stop offset="0.33" stop-color="#ffcc3e"/><stop offset="0.67" stop-color="#ed7811"/><stop offset="1" stop-color="#c73a13"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1=".8" y1="0" x2=".1" y2="1">
+      <stop stop-color="#68b982"/><stop offset="0.5" stop-color="#26846c"/><stop offset="1" stop-color="#145152"/>
+    </linearGradient>
+    <g id="petal">
+      <path d="M-1-20C-36-65 3-105 18-93C33-81 1-71 5-32Z" fill="url(#sunlit)" stroke="#8d3615" stroke-width="3.6"/>
+      <path d="M-10-46Q-12-86 14-89Q-4-80-10-46" fill="#fffce1"/>
+      <path d="M-4-30L-4-52L8-73L2-50L4-31" fill="#f2881e"/>
+    </g>
+    <g id="third">
+      <use href="#petal"/><use href="#petal" transform="rotate(24)"/><use href="#petal" transform="rotate(48)"/>
+      <use href="#petal" transform="rotate(72)"/><use href="#petal" transform="rotate(96)"/>
+    </g>
+    <g id="row"><use href="#third"/><use href="#third" transform="rotate(120)"/><use href="#third" transform="rotate(240)"/></g>
+    <g id="foliage">
+      <path d="M0 0Q-43-11-48-46L-31-42L-36-74L-21-63L-2-109L13-67L29-79L23-41L41-45Q33-15 0 0Z" fill="url(#leaf)" stroke="#511e26" stroke-linejoin="round" stroke-width="5"/>
+      <path d="M0-11L-32-36L-7-27L-5-53L-20-61L-5-57L-2-95L3-51L20-60L4-42L4-25L27-34Z" fill="#a1d27c"/>
+    </g>
+    <path id="glint" d="M0-12Q1-2 9 0Q1 2 0 12Q-1 2-9 0Q-1-2 0-12" fill="#fff6bc"/>
+  </defs>
+  <circle cx="120" cy="120" r="120" fill="#542332"/>
+  <g clip-path="url(#disc)">
+    <circle cx="120" cy="120" r="114" fill="url(#sky)"/>
+    <use href="#foliage" transform="translate(143 177) rotate(55) scale(.97)"/>
+    <use href="#foliage" transform="translate(145 154) rotate(136) scale(.9)"/>
+    <use href="#foliage" transform="translate(128 131) rotate(-161) scale(1.05)"/>
+    <use href="#foliage" transform="translate(105 151) rotate(-110) scale(.96)"/>
+    <g transform="translate(111 106) rotate(-10)">
+      <circle r="79" fill="#a6430e"/>
+      <use href="#row"/>
+      <use href="#row" transform="rotate(13) scale(.76)"/>
+      <use href="#row" transform="rotate(24) scale(.54)"/>
+      <circle r="25" fill="#bb4a13" stroke="#822614" stroke-width="3"/>
+      <use href="#row" transform="rotate(12) scale(.32)"/>
+      <circle r="13" fill="#ffcc32" stroke="#bb4513" stroke-width="3"/>
+      <path d="M-7 4Q-10-10 5-6Q-6-3-7 4" fill="#fffadb"/>
+    </g>
+    <use href="#glint" x="204" y="77"/><use href="#glint" x="51" y="198"/>
+    <circle cx="216" cy="91" r="3" fill="#ffde79"/><circle cx="72" cy="207" r="3" fill="#ffde79"/>
+  </g>
+  <circle cx="120" cy="120" r="114" fill="none" stroke="#ffd277" stroke-width="2.5"/>
+</svg>

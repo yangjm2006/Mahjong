@@ -1,1 +1,51 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#a55a64"/><circle cx="32" cy="32" r="26" fill="none" stroke="#fff8df" stroke-opacity=".35"/><text x="32" y="44" text-anchor="middle" font-size="36" font-family="serif" fill="#fff8df">梅</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <title>梅花</title>
+  <defs>
+    <clipPath id="disc"><circle cx="120" cy="120" r="114"/></clipPath>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#391536"/><stop offset="0.5" stop-color="#8e2747"/><stop offset="1" stop-color="#eb694b"/>
+    </linearGradient>
+    <linearGradient id="blush" x1=".4" y1="0" x2=".65" y2=".96">
+      <stop stop-color="#fff8e4"/><stop offset="0.5" stop-color="#ffbdbe"/><stop offset="1" stop-color="#f03a5c"/>
+    </linearGradient>
+    <g id="petal">
+      <path d="M0 4C-16-3-35-27-30-45C-24-68-5-64 0-58C12-68 30-60 31-43C33-24 17-7 0 4Z" fill="url(#blush)" stroke="#68122f" stroke-width="3.5"/>
+      <path fill="#d52852" d="M0 1Q-17-9-20-33L-8-19L-9-45L0-23L9-37L9-21L20-31Q16-7 0 1"/>
+      <path fill="#fffbe9" d="M-26-38Q-27-64-3-55Q-19-53-26-38"/>
+    </g>
+    <g id="stamen">
+      <path d="M0 0V-28M0-3L12-19" stroke="#ffda72" stroke-width="3"/>
+      <circle cy="-28" r="4.2" fill="#ffda65"/><circle cx="12" cy="-19" r="3.4" fill="#fff3ac"/>
+    </g>
+    <g id="bloom">
+      <use href="#petal"/><use href="#petal" transform="rotate(72)"/><use href="#petal" transform="rotate(144)"/>
+      <use href="#petal" transform="rotate(216)"/><use href="#petal" transform="rotate(288)"/>
+      <circle r="17" fill="#8d153d"/>
+      <use href="#stamen"/><use href="#stamen" transform="rotate(72)"/><use href="#stamen" transform="rotate(144)"/>
+      <use href="#stamen" transform="rotate(216)"/><use href="#stamen" transform="rotate(288)"/>
+      <circle r="8" fill="#ffbb2d"/><circle cx="-2" cy="-2" r="4" fill="#fffadb"/>
+    </g>
+    <g id="bud">
+      <path d="M0 5C-23-6-14-31 2-29S19-4 0 5" fill="url(#blush)" stroke="#561531" stroke-width="4"/>
+      <path d="M-15-9L-7-6L-3-12L1-5L13-9L0 11Z" fill="#461534"/>
+    </g>
+    <path id="glint" d="M0-12Q1-2 9 0Q1 2 0 12Q-1 2-9 0Q-1-2 0-12" fill="#fff6bc"/>
+  </defs>
+  <circle cx="120" cy="120" r="120" fill="#48172c"/>
+  <g clip-path="url(#disc)">
+    <circle cx="120" cy="120" r="114" fill="url(#sky)"/>
+    <circle cx="84" cy="83" r="59" fill="#fcb08a" opacity=".14"/>
+    <path d="M10 218L74 139L119 132L152 84L191 65L208 20L204 70L161 96L139 147L93 165L57 226Z" fill="#351734"/>
+    <path d="M88 146L125 138L156 90L181 78L162 95L134 145L92 158Z" fill="#ac5464"/>
+    <path d="M65 151L46 97L54 62M117 140L161 167L190 146M161 166L175 205M184 77L162 53" stroke="#381631" fill="none" stroke-width="8" stroke-linejoin="round"/>
+    <use href="#bud" transform="translate(52 73) rotate(25) scale(.78)"/>
+    <use href="#bud" transform="translate(160 53) rotate(-27)"/>
+    <use href="#bud" transform="translate(190 148) rotate(57) scale(.8)"/>
+    <use href="#bloom" transform="translate(172 90) rotate(-9) scale(.69)"/>
+    <use href="#bloom" transform="translate(163 180) rotate(15) scale(.48)"/>
+    <use href="#bloom" transform="translate(85 124) rotate(14) scale(1.12)"/>
+    <g fill="#ffd8c4"><path d="M96 27Q115 15 122 35Q103 42 96 27M82 205Q103 191 109 206Q92 219 82 205"/><circle cx="128" cy="188" r="3"/><circle cx="120" cy="51" r="3"/><circle cx="220" cy="105" r="3"/></g>
+    <use href="#glint" x="85" y="51"/><use href="#glint" x="125" y="208"/>
+  </g>
+  <circle cx="120" cy="120" r="114" fill="none" stroke="#f7ac90" stroke-width="2.5"/>
+</svg>

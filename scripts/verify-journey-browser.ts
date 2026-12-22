@@ -7,6 +7,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { AVATARS } from "../shared/avatars.ts";
 import { avatarPNG } from "../tests/avatar-fixture.ts";
 import { fixture } from "../tests/social-fixture.ts";
 
@@ -205,6 +206,44 @@ async function checkFriends() {
     await a.tab.goto(origin);
     await a.click("个人信息");
     await a.click("编辑资料");
+    const picker = a.tab.getByRole("group", { name: "选一个头像" });
+    const preview = a.tab.locator(".profile-head img");
+    for (const choice of AVATARS) {
+      const option = picker.getByRole("button", {
+        name: choice.name,
+        exact: true,
+      });
+      await option.click();
+      assert.equal(await option.getAttribute("aria-pressed"), "true");
+      assert.equal(
+        await preview.getAttribute("src"),
+        `/avatars/${choice.id}.svg`,
+      );
+      await preview.evaluate((img: HTMLImageElement) => img.decode());
+    }
+    for (const width of [320, 390, 1366]) {
+      await a.tab.setViewportSize({ width, height: 844 });
+      assert(
+        await picker.evaluate(
+          (el: HTMLElement) => el.scrollWidth <= el.clientWidth,
+        ),
+      );
+      await picker.screenshot({
+        path: join(reportDir, "avatars-" + width + ".png"),
+      });
+    }
+    await a.tab.setViewportSize({ width: 390, height: 844 });
+    await a.click("白鹤");
+    await a.click("保存");
+    await a.tab
+      .locator('.account-entry img[src="/avatars/crane.svg"]')
+      .waitFor();
+    await a.click("编辑资料");
+    await a.click("青竹");
+    await a.click("取消");
+    assert.equal(await preview.getAttribute("src"), "/avatars/crane.svg");
+    checked("十二款玩家头像逐一预览，保存白鹤后取消改选仍保留白鹤");
+    await a.click("编辑资料");
     const name = a.tab.locator(".profile-editor input");
     const nickname = "雪夜里的一盏灯🀄";
     await name.fill(nickname);
@@ -226,6 +265,12 @@ async function checkFriends() {
     assert.match(await avatar.getAttribute("src"), /avatars\/upload_/);
     await a.click("编辑资料");
     assert(await name.isDisabled());
+    await a.click("明月");
+    await a.click("我的照片");
+    assert.equal(
+      await preview.getAttribute("src"),
+      await avatar.getAttribute("src"),
+    );
     await a.click("取消");
     checked("正式账号本机裁剪并上传头像，保留未提交的昵称，改名冷却生效");
     await a.tab.locator(".profile-tabs").getByText("好友").click();

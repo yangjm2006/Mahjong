@@ -1,1 +1,53 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#386b54"/><circle cx="32" cy="32" r="26" fill="none" stroke="#fff8df" stroke-opacity=".35"/><text x="32" y="44" text-anchor="middle" font-size="36" font-family="serif" fill="#fff8df">竹</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <title>青竹</title>
+  <defs>
+    <clipPath id="disc"><circle cx="120" cy="120" r="114"/></clipPath>
+    <radialGradient id="sky" cx=".6" cy=".35" r=".73">
+      <stop stop-color="#3d9670"/><stop offset="0.5" stop-color="#146155"/><stop offset="1" stop-color="#0a383e"/>
+    </radialGradient>
+    <linearGradient id="stem" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#549737"/><stop offset="0.25" stop-color="#b9ef65"/><stop offset="0.5" stop-color="#7fc443"/><stop offset="0.75" stop-color="#288458"/><stop offset="1" stop-color="#115646"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="1" y1=".3" x2=".1" y2=".6">
+      <stop stop-color="#ffffb6"/><stop offset="0.5" stop-color="#c3f961"/><stop offset="1" stop-color="#46d678"/>
+    </linearGradient>
+    <g id="blade">
+      <path d="M0 0C20-27 43-8 82-21C57-8 34 30 0 0Z" fill="url(#leaf)" stroke="#103f36" stroke-width="3.7" stroke-linejoin="round"/>
+      <path d="M3 0Q27 3 65-14Q33 9 12 6Z" fill="#239052"/>
+      <path d="M9-4Q22-15 51-12Q28-8 9-4" fill="#fffed6"/>
+    </g>
+    <g id="joint">
+      <path fill="url(#stem)" stroke="#164b32" stroke-width="4" d="M-18 0Q-14 35-17 79H17Q14 35 18 0Z"/>
+      <path d="M-11 8L-10 56L-7 8Z" fill="#edff9b"/>
+      <path d="M-21 0Q0-7 21 0L19 7Q0 2-19 7Z" fill="#e2f89d" stroke="#193c2f" stroke-width="3"/>
+    </g>
+    <path id="glint" d="M0-12Q1-2 9 0Q1 2 0 12Q-1 2-9 0Q-1-2 0-12" fill="#fff6bc"/>
+  </defs>
+  <circle cx="120" cy="120" r="120" fill="#103a36"/>
+  <g clip-path="url(#disc)">
+    <circle cx="120" cy="120" r="114" fill="url(#sky)"/>
+    <circle cx="145" cy="84" r="58" fill="#89da9c" opacity=".26"/>
+    <path d="M12 127L117 0H133L20 151M148 241L205 14L217 34L165 241" fill="#092c38" opacity=".28"/>
+    <g transform="translate(46 125) rotate(-14) scale(.62)" opacity=".77">
+      <use href="#joint" y="-158"/><use href="#joint" y="-79"/><use href="#joint"/><use href="#joint" y="79"/><use href="#joint" y="158"/>
+    </g>
+    <g transform="translate(89 146) rotate(13)">
+      <use href="#joint" y="-158"/><use href="#joint" y="-79"/><use href="#joint"/><use href="#joint" y="79"/>
+    </g>
+    <path d="M92 152Q111 111 159 79Q128 91 106 116L100 131L83 137ZM105 71Q78 35 52 48Q80 48 95 78Z" fill="#113e34"/>
+    <path d="M94 147Q116 103 153 84" fill="none" stroke="#c1de63" stroke-width="4" stroke-linecap="round"/>
+    <use href="#blade" transform="translate(84 55) rotate(169) scale(.66)"/>
+    <use href="#blade" transform="translate(85 56) rotate(125) scale(.79)"/>
+    <use href="#blade" transform="translate(147 88) rotate(-56) scale(.76)"/>
+    <use href="#blade" transform="translate(148 88) rotate(-10) scale(.99)"/>
+    <use href="#blade" transform="translate(146 89) rotate(35) scale(1.03)"/>
+    <use href="#blade" transform="translate(124 107) rotate(79) scale(1.1)"/>
+    <use href="#blade" transform="translate(131 104) rotate(49) scale(1.24)"/>
+    <use href="#blade" transform="translate(91 149) rotate(78) scale(1.05)"/>
+    <use href="#blade" transform="translate(88 151) rotate(147) scale(.85)"/>
+    <use href="#blade" transform="translate(85 150) rotate(201) scale(.84)"/>
+    <use href="#glint" x="66" y="99"/><use href="#glint" x="179" y="187"/>
+    <g fill="#faf6a4"><circle cx="144" cy="44" r="3"/><circle cx="54" cy="114" r="2.5"/><circle cx="160" cy="198" r="3"/><circle cx="207" cy="134" r="3.5"/></g>
+  </g>
+  <circle cx="120" cy="120" r="114" fill="none" stroke="#8dcc89" stroke-width="2.5"/>
+</svg>

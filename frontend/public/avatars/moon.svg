@@ -1,1 +1,47 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#656c83"/><circle cx="32" cy="32" r="26" fill="none" stroke="#fff8df" stroke-opacity=".35"/><text x="32" y="44" text-anchor="middle" font-size="36" font-family="serif" fill="#fff8df">月</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <title>明月</title>
+  <defs>
+    <clipPath id="disc"><circle cx="120" cy="120" r="114"/></clipPath>
+    <radialGradient id="sky" cx=".6" cy=".26" r=".75">
+      <stop stop-color="#484394"/><stop offset="0.5" stop-color="#242958"/><stop offset="1" stop-color="#101334"/>
+    </radialGradient>
+    <linearGradient id="moon" x1=".6" y1="0" x2=".2" y2="1">
+      <stop stop-color="#ffffda"/><stop offset="0.5" stop-color="#ffe994"/><stop offset="1" stop-color="#ffaf42"/>
+    </linearGradient>
+    <linearGradient id="fur" x2="0" y2="1">
+      <stop stop-color="#fffffa"/><stop offset="0.5" stop-color="#e5e8ff"/><stop offset="1" stop-color="#abbafa"/>
+    </linearGradient>
+    <linearGradient id="mist" x2="0" y2="1">
+      <stop stop-color="#dbe1ff"/><stop offset="0.5" stop-color="#9e9be9"/><stop offset="1" stop-color="#484595"/>
+    </linearGradient>
+    <path id="glint" d="M0-12Q1-2 9 0Q1 2 0 12Q-1 2-9 0Q-1-2 0-12" fill="#fff6bc"/>
+  </defs>
+  <circle cx="120" cy="120" r="120" fill="#191938"/>
+  <g clip-path="url(#disc)">
+    <circle cx="120" cy="120" r="114" fill="url(#sky)"/>
+    <circle cx="144" cy="92" r="85" fill="#cabae0" opacity=".22"/>
+    <circle cx="144" cy="92" r="74" fill="url(#moon)" stroke="#fff7c9" stroke-width="4"/>
+    <path d="M89 92Q98 37 163 29Q104 16 79 84" fill="#ffffeb"/>
+    <g fill="#f7b64c" opacity=".65"><circle cx="187" cy="114" r="13"/><circle cx="164" cy="127" r="7"/><circle cx="198" cy="94" r="5"/><circle cx="116" cy="56" r="9"/><circle cx="130" cy="43" r="4"/></g>
+    <path d="M144 144H241V121Q227 116 220 125Q212 109 198 127H186Z" fill="#5553a7"/>
+    <path d="M220 118Q231 125 212 129H193Q180 129 175 137H126Q108 137 101 147H238L244 118Z" fill="url(#mist)"/>
+    <path d="M9 181Q39 150 72 182Q98 197 118 181Q141 155 164 160Q167 147 182 147Q192 150 194 161Q218 151 245 170L202 250H39Z" fill="url(#mist)" stroke="#232354" stroke-width="4"/>
+    <!-- Hare looking up at the full moon. -->
+    <g stroke="#2c2859" stroke-width="4.5" stroke-linejoin="round">
+      <path d="M84 122Q12 71 36 55C52 46 76 88 84 122" fill="url(#fur)"/>
+      <path d="M78 115C45 62 61 29 75 38C92 47 94 87 91 106C122 83 158 125 117 141L106 145Q104 153 128 170Q136 181 118 181C111 193 93 202 69 197C39 193 38 160 66 141Q55 124 78 115Z" fill="url(#fur)"/>
+      <circle cx="43" cy="177" r="13" fill="#fffefa"/>
+      <path d="M98 181Q106 166 117 171L128 172Q137 180 125 185L104 189" fill="#f7f6ff"/>
+    </g>
+    <path d="M71 102Q28 66 40 63Q50 61 71 102M82 103Q63 60 73 48Q84 56 82 103" fill="#fb92ad"/>
+    <path d="M57 183C52 157 83 144 93 164C96 145 64 139 55 163Q50 177 57 183" fill="#aab5eb"/>
+    <path d="M99 145C90 152 97 165 115 165L106 154L105 144Z" fill="#bec7ef"/>
+    <ellipse cx="106" cy="118" rx="5.5" ry="7" fill="#281a44"/><circle cx="108" cy="116" r="2" fill="#fff"/>
+    <ellipse cx="94" cy="130" rx="9" ry="4.5" fill="#ffabc2"/><path d="M130 115L136 118L132 123L127 119Z" fill="#b94163"/>
+    <path d="M27 196Q42 187 58 195Q86 179 113 196Q132 202 155 181Q197 155 228 183V244H29" fill="#36366f"/>
+    <path d="M52 211Q67 187 114 202Q156 214 180 179Q168 217 115 212Q68 201 52 211M111 226Q149 223 159 212Q147 231 111 226" fill="#817cd0"/>
+    <use href="#glint" x="33" y="117"/><use href="#glint" x="177" y="164"/><use href="#glint" x="180" y="198"/>
+    <g fill="#fff8ce"><circle cx="149" cy="164" r="3"/><circle cx="46" cy="135" r="3"/><circle cx="19" cy="99" r="2"/></g>
+  </g>
+  <circle cx="120" cy="120" r="114" fill="none" stroke="#b2aaff" stroke-width="2.5"/>
+</svg>

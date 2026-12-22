@@ -1,1 +1,50 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#7d899a"/><circle cx="32" cy="32" r="26" fill="none" stroke="#fff8df" stroke-opacity=".35"/><text x="32" y="44" text-anchor="middle" font-size="36" font-family="serif" fill="#fff8df">雪</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <title>初雪</title>
+  <defs>
+    <clipPath id="disc"><circle cx="120" cy="120" r="114"/></clipPath>
+    <radialGradient id="sky" cx=".5" cy=".48" r=".54">
+      <stop stop-color="#7ccce9"/><stop offset="0.5" stop-color="#4f81cd"/><stop offset="1" stop-color="#27396e"/>
+    </radialGradient>
+    <linearGradient id="ice" x2="0" y2="1">
+      <stop stop-color="#ffffff"/><stop offset="0.5" stop-color="#c0fbff"/><stop offset="1" stop-color="#69caf2"/>
+    </linearGradient>
+    <linearGradient id="core" x1=".35" y1=".15" x2=".74" y2=".8">
+      <stop stop-color="#f9ffff"/><stop offset="0.5" stop-color="#a4f1ff"/><stop offset="1" stop-color="#549df3"/>
+    </linearGradient>
+    <g id="branch" stroke-linejoin="round">
+      <path d="M0-112L11-96L7-77L25-90L31-80L8-60L8-37L25-49L30-40L5-16L-6-16L-30-40L-25-49L-8-37L-8-60L-31-80L-25-90L-7-77L-11-96Z" fill="url(#ice)" stroke="#235294" stroke-width="3"/>
+      <path d="M0-105L7-95L3-74L0-68ZM0-63L27-83L5-61L5-33L0-28ZM-5-64L-26-81L-5-70Z" fill="#73d5f7"/>
+      <path d="M0-105L-2-68L-8-95ZM-1-63V-31L-5-35L-5-61L-26-78Z" fill="#fff"/>
+      <path d="M0-48L21-36L0-16L-21-36Z" fill="#a5eaff" stroke="#3664b1" stroke-width="3"/>
+      <path d="M0-45V-18L-17-35Z" fill="#fff"/>
+    </g>
+    <g id="sector">
+      <path d="M0-110L28-59L33-68L31-51L64-76L48-41L69-32L92-53L41-14L4-25Z" fill="#ace5ff" opacity=".21"/>
+      <path d="M42-73L53-74L49-62L37-62Z" fill="#eeffff"/>
+      <circle cx="49" cy="-86" r="3" fill="#a9ebff"/>
+    </g>
+    <path id="glint" d="M0-12Q1-2 9 0Q1 2 0 12Q-1 2-9 0Q-1-2 0-12" fill="#fff6bc"/>
+  </defs>
+  <circle cx="120" cy="120" r="120" fill="#24396e"/>
+  <g clip-path="url(#disc)">
+    <circle cx="120" cy="120" r="114" fill="url(#sky)"/>
+    <circle cx="120" cy="120" r="89" fill="none" stroke="#a9daff" stroke-width="2" opacity=".5"/>
+    <g transform="translate(120 120)">
+      <use href="#sector"/><use href="#sector" transform="rotate(60)"/><use href="#sector" transform="rotate(120)"/>
+      <use href="#sector" transform="rotate(180)"/><use href="#sector" transform="rotate(240)"/><use href="#sector" transform="rotate(300)"/>
+      <use href="#branch"/><use href="#branch" transform="rotate(60)"/><use href="#branch" transform="rotate(120)"/>
+      <use href="#branch" transform="rotate(180)"/><use href="#branch" transform="rotate(240)"/><use href="#branch" transform="rotate(300)"/>
+      <path d="M0-31L27-16V16L0 31L-27 16V-16Z" stroke="#245098" stroke-width="4" fill="url(#core)"/>
+      <path d="M0-24L20-12L0-6L-21-12ZM-21-11L0 5V24L-21 12Z" fill="#fff"/>
+      <path d="M21-11L0 5V24L21 12Z" fill="#7adafa"/>
+      <path d="M0-16L14-8V8L0 17L-14 8V-8Z" fill="#5180d6"/>
+      <use href="#glint"/>
+    </g>
+    <g fill="#fff"><circle cx="41" cy="58" r="4.5"/><circle cx="201" cy="181" r="4.5"/>
+      <circle cx="26" cy="107" r="3"/><circle cx="216" cy="129" r="3.5"/>
+      <circle cx="164" cy="33" r="3"/><circle cx="72" cy="209" r="3"/>
+    </g>
+    <use href="#glint" x="193" y="53"/><use href="#glint" x="45" y="188"/>
+  </g>
+  <circle cx="120" cy="120" r="114" fill="none" stroke="#b6efff" stroke-width="2.5"/>
+</svg>

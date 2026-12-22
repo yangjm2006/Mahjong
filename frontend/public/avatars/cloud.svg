@@ -1,1 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#5e8290"/><circle cx="32" cy="32" r="26" fill="none" stroke="#fff8df" stroke-opacity=".35"/><text x="32" y="44" text-anchor="middle" font-size="36" font-family="serif" fill="#fff8df">云</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <title>流云</title>
+  <defs>
+    <clipPath id="disc"><circle cx="120" cy="120" r="114"/></clipPath>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#216d9b"/><stop offset="0.5" stop-color="#113c72"/><stop offset="1" stop-color="#191d49"/>
+    </linearGradient>
+    <linearGradient id="vapor" x2="0" y2="1">
+      <stop stop-color="#ffffee"/><stop offset="0.33" stop-color="#e6fff9"/><stop offset="0.67" stop-color="#83dce7"/><stop offset="1" stop-color="#459dcd"/>
+    </linearGradient>
+    <linearGradient id="curl" x2="0" y2="1">
+      <stop stop-color="#fbfbdc"/><stop offset="0.5" stop-color="#b5f6fa"/><stop offset="1" stop-color="#50b2d3"/>
+    </linearGradient>
+    <path id="glint" d="M0-12Q1-2 9 0Q1 2 0 12Q-1 2-9 0Q-1-2 0-12" fill="#fff6bc"/>
+  </defs>
+  <circle cx="120" cy="120" r="120" fill="#10345a"/>
+  <g clip-path="url(#disc)">
+    <circle cx="120" cy="120" r="114" fill="url(#sky)"/>
+    <path d="M124 15C168 28 157 38 189 39L207 67Q161 74 133 41Q110 17 84 24L98 5Z" fill="#3ba4c7" opacity=".68"/>
+    <path d="M6 80C40 86 43 47 89 45Q46 37 31 57ZM151 215Q179 196 206 198L230 158Q190 165 151 215" fill="#3586b4"/>
+    <g stroke="#f8ce7e" stroke-width="3" stroke-linecap="round" fill="none">
+      <path d="M31 81C74 74 63 24 118 33Q142 36 137 49Q134 56 127 49M32 170Q65 192 99 169M87 208C144 235 169 175 212 172Q226 168 223 155"/>
+    </g>
+    <path d="M12 136Q5 107 48 93C61 89 74 77 87 63C114 35 164 50 170 84C201 76 220 95 222 117C226 170 158 152 131 186C105 217 60 207 39 181C95 198 99 154 127 151C94 136 71 185 38 164Q24 157 22 148Q12 146 12 136Z" fill="url(#vapor)" stroke="#13335a" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M23 141C18 116 55 91 78 109C87 116 85 138 67 136Q53 133 63 122Q54 123 56 133C62 153 98 142 91 115C83 85 36 93 24 117Z" fill="#328dba"/>
+    <path d="M42 156C79 155 85 125 123 124Q160 126 148 150Q149 134 125 135C98 133 72 173 42 156" fill="#2465a2"/>
+    <path d="M75 97C103 15 201 71 156 116C126 148 89 110 113 88C127 76 145 87 138 99Q134 106 126 99C137 99 131 88 121 95C105 110 133 126 149 107C183 70 111 41 75 97" fill="#278bb8"/>
+    <path d="M160 115C195 84 221 113 204 132Q190 145 179 131Q176 123 185 121Q181 131 190 130C205 128 196 102 160 115M213 132C180 152 160 128 127 170C148 134 166 142 171 127Q174 146 213 132" fill="#3288b8"/>
+    <path d="M22 139Q13 116 53 100Q72 90 88 68Q75 97 50 106Q28 114 22 139M91 72Q126 28 161 74Q122 49 91 72M168 95Q199 79 213 111Q195 90 168 95" fill="#fffef0"/>
+    <path d="M40 176C83 212 103 146 147 150C172 153 182 135 181 136C176 173 152 154 124 184C91 218 59 202 40 176Z" fill="url(#curl)" stroke="#10355c" stroke-width="4"/>
+    <path d="M68 192Q96 197 118 171Q132 155 156 159C127 159 111 209 68 192" fill="#328ab7"/>
+    <use href="#glint" x="69" y="43"/><use href="#glint" x="184" y="66"/><use href="#glint" x="142" y="200"/>
+    <g fill="#ffeeb2"><circle cx="53" cy="49" r="3"/><circle cx="198" cy="76" r="3"/><circle cx="158" cy="198" r="3"/></g>
+  </g>
+  <circle cx="120" cy="120" r="114" fill="none" stroke="#b7ebea" stroke-width="2.5"/>
+</svg>

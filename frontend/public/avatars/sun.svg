@@ -1,1 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#ae6546"/><circle cx="32" cy="32" r="26" fill="none" stroke="#fff8df" stroke-opacity=".35"/><text x="32" y="44" text-anchor="middle" font-size="36" font-family="serif" fill="#fff8df">日</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <title>朝日</title>
+  <defs>
+    <clipPath id="disc"><circle cx="120" cy="120" r="114"/></clipPath>
+    <linearGradient id="sky" x1=".5" y1="0" x2=".5" y2=".65">
+      <stop stop-color="#bd3341"/><stop offset="0.5" stop-color="#f98c40"/><stop offset="1" stop-color="#ffdb72"/>
+    </linearGradient>
+    <linearGradient id="dawn" x2="0" y2="1">
+      <stop stop-color="#fffaad"/><stop offset="0.33" stop-color="#ffa22a"/><stop offset="0.67" stop-color="#fd5022"/><stop offset="1" stop-color="#e73625"/>
+    </linearGradient>
+    <linearGradient id="sea" x2="0" y2="1">
+      <stop stop-color="#b03732"/><stop offset="0.5" stop-color="#741a33"/><stop offset="1" stop-color="#301c3e"/>
+    </linearGradient>
+    <path id="ray" d="M-4-65L-22-155H22L4-65Z" fill="#ffdf86"/>
+    <g id="wave">
+      <path d="M0 0Q37-25 62-14C80-8 112-1 151-8Q116 16 70 6Q40-4 0 0" fill="#3e2042"/>
+      <path d="M0 0Q39-27 65-15T151-8Q104 5 67-8Q44-17 0 0" fill="#ffd77c"/>
+    </g>
+  </defs>
+  <circle cx="120" cy="120" r="120" fill="#642732"/>
+  <g clip-path="url(#disc)">
+    <circle cx="120" cy="120" r="114" fill="url(#sky)"/>
+    <g transform="translate(120 143)" opacity=".6">
+      <use href="#ray"/><use href="#ray" transform="rotate(22.5)"/><use href="#ray" transform="rotate(45)"/>
+      <use href="#ray" transform="rotate(67.5)"/><use href="#ray" transform="rotate(-22.5)"/>
+      <use href="#ray" transform="rotate(-45)"/><use href="#ray" transform="rotate(-67.5)"/>
+    </g>
+    <circle cx="120" cy="134" r="81" fill="#fff2a9" opacity=".44"/>
+    <circle cx="120" cy="134" r="66" fill="url(#dawn)" stroke="#fff7c1" stroke-width="6"/>
+    <path d="M65 126Q74 81 128 78Q78 76 65 126" fill="#fffdd5"/>
+    <g fill="#ffedab">
+      <path d="M0 97H97L81 103H0M178 112H245V118H146ZM195 102H242V105H175M16 118H60L72 122H0"/>
+    </g>
+    <path d="M0 133Q67 144 126 135T245 135V248H0Z" fill="url(#sea)"/>
+    <path d="M9 132Q44 126 92 134T197 128Q219 125 238 132Q187 132 156 139T66 138Q35 134 9 132" fill="#fff4b3"/>
+    <path d="M62 139L164 136L148 142L177 146L125 151L152 154L135 161L107 161L83 157L112 153L60 150L92 145ZM90 166L154 164L126 171L138 175H99L111 171ZM95 181L134 179L148 184L113 189ZM106 199L133 194L139 199L118 202Z" fill="#ffb12e"/>
+    <path d="M91 141H149L112 144L144 146L108 149L82 147L113 144ZM94 157L136 153L126 157ZM109 168L141 166L117 171ZM103 184L132 181L124 186Z" fill="#fff8bb"/>
+    <use href="#wave" transform="translate(-39 163) scale(.98 .8)"/>
+    <use href="#wave" transform="translate(275 170) scale(-1 .88)"/>
+    <use href="#wave" transform="translate(-8 199) rotate(6)"/>
+    <use href="#wave" transform="translate(227 210) scale(-1.1 1) rotate(-7)"/>
+    <path d="M56 68Q71 61 85 68Q91 53 112 54Q96 58 87 80Q75 67 56 68M123 44Q136 40 142 48Q150 40 168 47Q151 46 140 56Q135 47 123 44Z" fill="#502338"/>
+  </g>
+  <circle cx="120" cy="120" r="114" fill="none" stroke="#ffd583" stroke-width="2.5"/>
+</svg>

@@ -1,1 +1,49 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#7d6862"/><circle cx="32" cy="32" r="26" fill="none" stroke="#fff8df" stroke-opacity=".35"/><text x="32" y="44" text-anchor="middle" font-size="36" font-family="serif" fill="#fff8df">鹤</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <title>白鹤</title>
+  <defs>
+    <clipPath id="disc"><circle cx="120" cy="120" r="114"/></clipPath>
+    <linearGradient id="sky" x1=".9" y1="0" x2=".2" y2="1">
+      <stop stop-color="#592241"/><stop offset="0.5" stop-color="#c14e40"/><stop offset="1" stop-color="#e88646"/>
+    </linearGradient>
+    <linearGradient id="white" x1=".14" y1="0" x2=".75" y2="1">
+      <stop stop-color="#fffbe7"/><stop offset="0.33" stop-color="#fffdf5"/><stop offset="0.67" stop-color="#dbdfe8"/><stop offset="1" stop-color="#afb3ce"/>
+    </linearGradient>
+    <linearGradient id="red" x2="0" y2="1">
+      <stop stop-color="#ff7044"/><stop offset="0.5" stop-color="#f32229"/><stop offset="1" stop-color="#9e1031"/>
+    </linearGradient>
+    <linearGradient id="ink" x2="0" y2="1">
+      <stop stop-color="#151b38"/><stop offset="0.5" stop-color="#242743"/><stop offset="1" stop-color="#36436a"/>
+    </linearGradient>
+    <linearGradient id="beak" x1="0" y1=".5" x2=".9" y2=".7">
+      <stop stop-color="#fff3a5"/><stop offset="0.5" stop-color="#ffb848"/><stop offset="1" stop-color="#dd6520"/>
+    </linearGradient>
+    <path id="glint" d="M0-12Q1-2 9 0Q1 2 0 12Q-1 2-9 0Q-1-2 0-12" fill="#fff6bc"/>
+  </defs>
+  <circle cx="120" cy="120" r="120" fill="#361c36"/>
+  <g clip-path="url(#disc)">
+    <circle cx="120" cy="120" r="114" fill="url(#sky)"/>
+    <circle cx="93" cy="100" r="79" fill="#ffc675" stroke="#ffe3a6" stroke-width="3"/>
+    <path d="M1 78H73Q87 78 76 85H0M5 91H49L38 95H4M40 133H180L166 139H33M163 112H238L236 117H150" fill="#fff2bd" opacity=".72"/>
+    <path d="M6 159Q8 134 37 139Q48 111 64 125L92 186L214 111Q229 107 248 115V235H22Z" fill="#932f3c"/>
+    <!-- White mantle, black throat and vermilion crown. -->
+    <path d="M19 233C122 207 98 185 66 149C20 97 50 29 112 31C137 31 154 47 156 70C148 94 128 93 117 94C135 120 200 114 212 175L234 248Z" fill="url(#white)" stroke="#291e35" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M135 88Q107 101 99 87C103 119 184 133 172 189Q180 148 104 140L70 102Q68 36 146 53L157 72Z" fill="url(#ink)"/>
+    <path d="M72 103Q52 70 94 52L140 51L143 60Q107 46 88 77Q71 106 133 142Q172 168 139 197C157 171 113 164 91 144Q70 123 72 103" fill="#374063"/>
+    <path d="M60 78Q79 37 97 40L118 49C76 54 65 88 92 117C109 135 143 158 137 176Q133 163 97 148Q56 129 60 78" fill="#fffef1"/>
+    <path d="M66 50C89 19 142 27 151 56Q126 45 117 55C96 44 89 43 66 50" fill="url(#red)" stroke="#341e33" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M85 40Q110 26 131 42Q110 35 85 40" fill="#ffb878"/>
+    <path d="M105 61Q130 53 154 66L135 75L112 74Z" fill="#121a32"/>
+    <circle cx="126" cy="65" r="8.5" fill="#ffb721"/><circle cx="127" cy="65" r="5.5" fill="#11142c"/>
+    <circle cx="129" cy="63" r="2.7" fill="#fff"/>
+    <path d="M146 57L161 65Q202 73 230 91L152 81L139 73L154 70Z" fill="url(#beak)" stroke="#341c34" stroke-width="4.5" stroke-linejoin="round"/>
+    <path d="M145 71L175 74L223 89Z" fill="#833323"/>
+    <path d="M112 103Q144 133 179 137Q166 130 141 120Z" fill="#fff"/>
+    <path d="M218 206C190 157 153 135 102 139Q39 140 5 212L49 247H199Z" fill="url(#white)" stroke="#271c36" stroke-width="5"/>
+    <path d="M30 216Q32 184 57 172L53 189Q73 170 94 168L75 186Q102 171 129 173Q93 198 51 227" fill="#17263e"/>
+    <path d="M75 221Q86 195 148 188L122 201Q166 188 195 212L177 241H64Z" fill="#506486"/>
+    <path d="M45 181Q76 130 127 146Q96 144 65 176L86 162Q65 165 45 181M72 187Q106 147 146 164Q107 162 72 187M103 197Q141 157 177 191Q144 177 103 197M139 217Q162 196 193 208Q154 208 139 217" fill="#fffbea"/>
+    <use href="#glint" x="190" y="101"/><use href="#glint" x="32" y="116"/>
+    <circle cx="203" cy="108" r="3" fill="#fff1a7"/>
+  </g>
+  <circle cx="120" cy="120" r="114" fill="none" stroke="#ffcb97" stroke-width="2.5"/>
+</svg>

@@ -1,1 +1,46 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#356861"/><circle cx="32" cy="32" r="26" fill="none" stroke="#fff8df" stroke-opacity=".35"/><text x="32" y="44" text-anchor="middle" font-size="36" font-family="serif" fill="#fff8df">松</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <title>松风</title>
+  <defs>
+    <clipPath id="disc"><circle cx="120" cy="120" r="114"/></clipPath>
+    <linearGradient id="sky" x1=".5" y1="0" x2=".35" y2=".9">
+      <stop stop-color="#11384b"/><stop offset="0.5" stop-color="#3c8678"/><stop offset="1" stop-color="#a5dcaa"/>
+    </linearGradient>
+    <linearGradient id="crown" x2="0" y2="1">
+      <stop stop-color="#d9f3a0"/><stop offset="0.33" stop-color="#58c178"/><stop offset="0.67" stop-color="#138067"/><stop offset="1" stop-color="#0c4441"/>
+    </linearGradient>
+    <linearGradient id="ember" x2="0" y2="1">
+      <stop stop-color="#fff2a6"/><stop offset="0.5" stop-color="#ffad52"/><stop offset="1" stop-color="#ff603a"/>
+    </linearGradient>
+    <g id="bough">
+      <path d="M-57 7Q-56-9-42-11L-48-15Q-38-21-27-20Q-21-36-6-32L-10-40Q11-39 18-26Q31-30 42-16L34-16Q53-15 61 6L49 2L53 10Q28 5 17 13L17 8Q3 15-16 11L-27 15L-26 9Z" fill="url(#crown)" stroke="#092f32" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M-42-8Q-31-17-23-16Q-20-28-3-27L-6-32Q12-27 14-19Q26-24 36-13Q25-16 20-11L20-15Q5-13-3-10L1-15L-15-11L-12-16Z" fill="#ccf287"/>
+      <path d="M-49 2L-30-6L-34 0L-18-5L-20 1Q-7-6 9-6L0 1L23-5L21 0L39-4L44 2L10 6L7 2L-9 7L-16 4Z" fill="#174c40"/>
+    </g>
+    <path id="glint" d="M0-12Q1-2 9 0Q1 2 0 12Q-1 2-9 0Q-1-2 0-12" fill="#fff6bc"/>
+  </defs>
+  <circle cx="120" cy="120" r="120" fill="#102f37"/>
+  <g clip-path="url(#disc)">
+    <circle cx="120" cy="120" r="114" fill="url(#sky)"/>
+    <circle cx="166" cy="88" r="47" fill="url(#ember)"/>
+    <path d="M-5 142L41 119L85 134L138 116L176 125L203 109L253 135V248H-5" fill="#29645f"/>
+    <path d="M0 161L62 152L138 175L204 136L243 148V240H0" fill="#164954"/>
+    <g fill="none" stroke="#fff2b1" stroke-linecap="round">
+      <path d="M122 83H198Q218 83 208 74Q202 69 199 76M129 95H225M155 106H190M8 144H63Q78 144 72 136Q68 132 65 138M0 154H45" stroke-width="3.5"/>
+    </g>
+    <path d="M46 218Q65 196 101 176C141 152 77 151 80 104L77 56L89 59L98 102Q103 117 122 124L153 92L162 99L139 134C162 152 155 175 121 193L109 204L137 220Z" fill="#814337" stroke="#182831" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M94 144Q43 139 24 95L40 93Q57 122 88 121M122 142L198 123L193 142L144 154" fill="#472e2e" stroke="#192731" stroke-width="5"/>
+    <path d="M60 211C160 156 127 167 95 128C159 165 132 175 103 187L114 179ZM97 109L86 68L87 108Z" fill="#ffbd68"/>
+    <path d="M80 216Q159 165 139 150Q168 170 107 201L111 214M115 152L84 136L93 131" fill="#332630"/>
+    <use href="#bough" transform="translate(52 99) rotate(-12) scale(.87)"/>
+    <use href="#bough" transform="translate(145 105) rotate(4) scale(.65)"/>
+    <use href="#bough" transform="translate(182 139) rotate(5) scale(.93)"/>
+    <use href="#bough" transform="translate(92 64) rotate(-9) scale(1.18 1.26)"/>
+    <path d="M21 201L57 196L74 186L96 202L132 198L150 186L176 190L187 174L229 188L201 243H27Z" fill="#102d3b"/>
+    <path d="M18 203L77 180L62 194L93 199L53 200ZM119 206L150 185L170 188L187 174L221 180L182 184L179 193L154 190ZM84 224L142 208L129 217Z" fill="#6aaf89"/>
+    <path d="M75 196Q89 188 110 180L103 191Q95 201 139 204L118 211L89 204L70 218L74 207L46 211Z" fill="#844736"/>
+    <path d="M61 206Q89 185 103 185L85 197L103 194L122 204L97 199L78 207L85 200Z" fill="#eeab5e"/>
+    <path d="M32 206L64 203L52 209L72 206L86 216L72 213L56 217ZM106 211L138 198L166 204L140 205L125 213Z" fill="#56946e"/>
+    <use href="#glint" x="161" y="39"/><use href="#glint" x="52" y="171"/>
+  </g>
+  <circle cx="120" cy="120" r="114" fill="none" stroke="#93caa7" stroke-width="2.5"/>
+</svg>

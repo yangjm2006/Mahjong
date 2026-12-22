@@ -1,1 +1,46 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#666796"/><circle cx="32" cy="32" r="26" fill="none" stroke="#fff8df" stroke-opacity=".35"/><text x="32" y="44" text-anchor="middle" font-size="36" font-family="serif" fill="#fff8df">兰</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <title>幽兰</title>
+  <defs>
+    <clipPath id="disc"><circle cx="120" cy="120" r="114"/></clipPath>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#635092"/><stop offset="0.5" stop-color="#3b326e"/><stop offset="1" stop-color="#171d48"/>
+    </linearGradient>
+    <linearGradient id="silk" x1=".4" y1=".05" x2=".5" y2="1">
+      <stop stop-color="#fff8fa"/><stop offset="0.33" stop-color="#e5ccff"/><stop offset="0.67" stop-color="#ae8bf7"/><stop offset="1" stop-color="#6c37bb"/>
+    </linearGradient>
+    <linearGradient id="jade" x1=".85" y1="0" x2=".3" y2="1">
+      <stop stop-color="#c4ffe3"/><stop offset="0.5" stop-color="#45dabb"/><stop offset="1" stop-color="#197295"/>
+    </linearGradient>
+    <g id="wing">
+      <path d="M0 2C-19-28-46-59-75-47C-89-41-91-25-81-15C-80 5-51 25-27 14L0 6Z" fill="url(#silk)" stroke="#352065" stroke-width="4"/>
+      <path d="M-79-19C-82-48-62-48-41-39Q-76-44-79-19" fill="#fffdfb"/>
+      <path d="M-5 2Q-33-25-62-32L-30-14L-59-20L-26-7L-49-4L-21-1L-42 8Z" fill="#8a50d8"/>
+      <path d="M-1 4C-19 18-61 17-60 60C-34 58-7 46 5 9" fill="url(#silk)" stroke="#342269" stroke-width="4"/>
+      <path d="M-7 14Q-40 26-50 49Q-29 31-7 27" fill="#ae85ff"/>
+    </g>
+    <g id="flower">
+      <path d="M0 8C-39-12-32-60 0-78C25-66 38-27 0 8Z" fill="url(#silk)" stroke="#36236b" stroke-width="4"/>
+      <path fill="#ad7be6" d="M0-5L-16-48L-4-33L0-62L5-31L16-44Z"/>
+      <use href="#wing"/><use href="#wing" transform="scale(-1 1)"/>
+      <path fill="#ffb2de" stroke="#602884" stroke-width="4" d="M0 7C-38-19-37 9-21 21C-43 51-14 55 0 64C12 55 42 50 21 21C38 6 34-16 0 7Z"/>
+      <path fill="#982181" d="M0 14L-22 6L-11 23Q-27 40 0 52Q27 40 11 23L22 6Z"/>
+      <path fill="#ffaf26" stroke="#fff7c3" stroke-width="3" d="M-12 2Q0-11 12 2L9 18L16 28L0 24L-16 28L-9 18Z"/>
+      <path fill="#fff" d="M-6 1Q0-4 6 1L0 12Z"/>
+    </g>
+    <path id="glint" d="M0-12Q1-2 9 0Q1 2 0 12Q-1 2-9 0Q-1-2 0-12" fill="#fff6bc"/>
+  </defs>
+  <circle cx="120" cy="120" r="120" fill="#241c51"/>
+  <g clip-path="url(#disc)">
+    <circle cx="120" cy="120" r="114" fill="url(#sky)"/>
+    <path d="M72 241Q-3 155 39 79Q17 153 100 207Q80 178 83 108Q99 175 130 210Q130 107 225 94Q161 128 164 179Q198 143 250 146Q210 150 143 232Z" fill="url(#jade)" stroke="#211551" stroke-width="4"/>
+    <path d="M99 229Q177 178 195 66M183 115L215 99" stroke="#74d6ca" stroke-width="6" fill="none"/>
+    <path d="M195 70C165 46 195 35 197 46Q213 56 195 70M205 105Q206 76 224 80Q232 103 205 105" fill="url(#silk)" stroke="#38205c" stroke-width="3"/>
+    <use href="#flower" transform="translate(154 154) rotate(18) scale(.63)"/>
+    <use href="#flower" transform="translate(98 102) rotate(-13) scale(.96)"/>
+    <path d="M77 220Q121 178 178 214C129 197 125 231 96 242M96 234Q69 175 1 160Q40 186 51 226" fill="url(#jade)" stroke="#242455" stroke-width="4"/>
+    <path d="M85 229Q61 192 30 178Q61 204 71 225M93 225Q119 197 156 209Q122 207 93 225" fill="#e0ffed"/>
+    <use href="#glint" x="146" y="37"/><use href="#glint" x="34" y="144"/>
+    <g fill="#ffdaac"><circle cx="159" cy="49" r="3"/><circle cx="199" cy="120" r="3"/><circle cx="49" cy="62" r="3"/></g>
+  </g>
+  <circle cx="120" cy="120" r="114" fill="none" stroke="#bcb3ff" stroke-width="2.5"/>
+</svg>

@@ -1,1 +1,40 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#607053"/><circle cx="32" cy="32" r="26" fill="none" stroke="#fff8df" stroke-opacity=".35"/><text x="32" y="44" text-anchor="middle" font-size="36" font-family="serif" fill="#fff8df">山</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <title>远山</title>
+  <defs>
+    <clipPath id="disc"><circle cx="120" cy="120" r="114"/></clipPath>
+    <linearGradient id="sky" x1=".5" y1=".04" x2=".5" y2=".68">
+      <stop stop-color="#408e8b"/><stop offset="0.5" stop-color="#99d6a2"/><stop offset="1" stop-color="#f8daa0"/>
+    </linearGradient>
+    <linearGradient id="stone" x2="0" y2="1">
+      <stop stop-color="#679799"/><stop offset="0.5" stop-color="#36737a"/><stop offset="1" stop-color="#1c5052"/>
+    </linearGradient>
+    <linearGradient id="light" x1=".2" y1=".2" x2=".7" y2=".94">
+      <stop stop-color="#c0d98f"/><stop offset="0.5" stop-color="#609c64"/><stop offset="1" stop-color="#266763"/>
+    </linearGradient>
+    <path id="fir" d="M0-54L-9-30L-4-32L-13-17L-8-19L-18-3L-9-6L-22 10H22L9-6L18-3L8-19L13-17L4-32L9-30Z"/>
+  </defs>
+  <circle cx="120" cy="120" r="120" fill="#153735"/>
+  <g clip-path="url(#disc)">
+    <circle cx="120" cy="120" r="114" fill="url(#sky)"/>
+    <circle cx="74" cy="79" r="39" fill="#ffe8a1"/>
+    <path d="M8 76H97L82 80H15M18 90H72L57 94H11M172 83H232L229 87H191M194 76H225L222 79H185" fill="#fffcdb"/>
+    <path d="M-2 99L35 109L61 90L105 132L174 88L195 106L227 91L251 108V221H-4Z" fill="#659489"/>
+    <path d="M2 164L57 112L71 120L118 52L136 34L179 91L193 99L236 155V220H2Z" fill="url(#stone)" stroke="#264553" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M134 41L114 101L117 124L95 173L37 183L72 126L89 108L79 134L102 99Z" fill="url(#light)"/>
+    <path d="M136 38L145 89L166 109L154 106L183 154L197 161L175 118L194 138L186 111L169 100Z" fill="#173d4b"/>
+    <path d="M136 38L175 91L191 103L162 92L164 103L147 85L139 102L134 77L111 118L115 89L93 106L101 91L83 108L120 54Z" fill="#fffbe0"/>
+    <path d="M136 40L134 77L111 118L121 81L106 91L124 68L117 71ZM145 65L174 91L163 88L163 98Z" fill="#b6e1d7"/>
+    <path d="M8 165L69 104L76 108L105 145L165 119L182 136L210 101L251 152V220L7 222Z" fill="#2a6766"/>
+    <path d="M6 161L68 105L58 136L42 150L44 141L20 164M113 159L166 120L150 144L157 141L151 154L128 157M192 140L210 101L213 127Z" fill="#8cb774"/>
+    <path d="M0 154Q43 133 104 159Q161 177 237 139V183Q178 160 117 184Q55 194 4 167Z" fill="#bce1bd"/>
+    <path d="M5 154Q36 135 96 156Q57 151 44 156Q80 155 129 177Q67 156 40 163ZM120 166Q163 165 201 150L176 164L207 160Q169 174 120 176Z" fill="#fff2c1"/>
+    <path d="M0 155L41 162L111 192L164 185L232 159V255H-4" fill="#245850"/>
+    <g fill="#143d3b">
+      <use href="#fir" transform="translate(189 193) scale(1.45)"/><use href="#fir" x="165" y="193"/><use href="#fir" x="209" y="177"/>
+      <use href="#fir" x="54" y="194"/><use href="#fir" transform="translate(33 181) scale(.7)"/>
+      <path d="M18 187Q85 209 147 189L222 180V240H18Z"/>
+    </g>
+    <path d="M75 46Q86 44 90 51Q92 42 103 39Q91 50 91 59ZM41 71Q49 70 54 74Q57 67 65 67L54 81Z" fill="#263e43"/>
+  </g>
+  <circle cx="120" cy="120" r="114" fill="none" stroke="#bcd9a0" stroke-width="2.5"/>
+</svg>
