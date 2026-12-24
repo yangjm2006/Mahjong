@@ -213,6 +213,16 @@ async function checkFriends() {
     peer = await client(3);
   try {
     await Promise.all([host.tab.goto(origin), peer.tab.goto(origin)]);
+    await host.click("排行榜");
+    const standings = host.tab.locator(".board-table tbody tr");
+    await host.click("查看用户3的主页");
+    await host.tab.locator(".player-contact").getByText("添加好友").waitFor();
+    assert.equal(await standings.count(), 4);
+    await host.tab.keyboard.press("Escape");
+    await host.click("好友榜");
+    await host.tab.getByText("好友榜上暂时只有你。").waitFor();
+    assert.equal(await standings.count(), 1);
+    await host.click("首页");
     await host.click("点灯开桌");
     await peer.tab.getByLabel("房间邀请码").fill(await host.code());
     await peer.click("入座");
@@ -279,6 +289,22 @@ async function checkFriends() {
     checked(
       "非好友同桌从主页申请、同意，双方按钮实时切换到私聊并收发文字和表情",
     );
+    await host.click("排行榜");
+    await host.click("好友榜");
+    await host.tab
+      .locator('table[aria-label="好友排行榜"] .board-me')
+      .waitFor();
+    assert.equal(await standings.count(), 2);
+    await host.click("定位到我");
+    await host.tab.locator(".board-me .profile-trigger:focus").waitFor();
+    await host.click("查看用户3的主页");
+    await host.click("私聊");
+    await host.tab.getByLabel("私聊消息").waitFor();
+    await host.click("关闭玩家主页");
+    await host.tab.locator('table[aria-label="好友排行榜"]').waitFor();
+    await host.click("牌桌");
+    assert.equal(await host.code(), await peer.code());
+    checked("全服榜查看主页，好友榜随关系更新，定位本人并从好友头像进入私聊");
   } finally {
     await Promise.all([host.close(), peer.close()]);
   }
@@ -937,6 +963,21 @@ try {
   await click("入座");
   await wait(".public-empty");
   await snapshot("home", 390, 844);
+  await click("排行榜");
+  await wait(".board-table");
+  await snapshot("leaderboard", 320, 640);
+  await snapshot("leaderboard", 1366, 840);
+  assert.equal(await page.locator(".board-me").count(), 0);
+  await click("查看竹间听雨的主页");
+  await wait(".player-banner");
+  assert.equal(await page.locator(".player-contact").count(), 0);
+  await click("关闭玩家主页");
+  await click("好友榜");
+  await button("登录账号").waitFor();
+  await click("首页");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await wait(".public-empty");
+  checked("游客可以浏览全服榜，好友榜提示登录");
   let committedCode = "";
   await page.route(
     "**/api/v2/rooms",

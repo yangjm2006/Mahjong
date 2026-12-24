@@ -57,10 +57,12 @@ const History = lazy(() =>
 const SocialPage = lazy(() =>
   import("./social-page").then((m) => ({ default: m.SocialPage })),
 );
+const Leaderboard = lazy(() => import("./Leaderboard"));
 
 const uuid = () => crypto.randomUUID();
 type Me = CurrentUser;
-type Screen = "home" | "room" | "game" | "rules" | "replay" | "account";
+type Screen =
+  "home" | "room" | "game" | "rules" | "replay" | "account" | "leaderboard";
 const Replay = lazy(() => import("./Replay"));
 
 class PageBoundary extends React.Component<
@@ -1106,6 +1108,14 @@ function App() {
               牌桌
             </button>
           )}
+          {me && !authPaused && screen !== "game" && (
+            <button
+              className={screen === "leaderboard" ? "active" : ""}
+              onClick={() => setScreen("leaderboard")}
+            >
+              排行榜
+            </button>
+          )}
           {showInbox && (
             <button
               className="inbox-link"
@@ -1351,6 +1361,14 @@ function App() {
             music={music}
             onToggleSound={toggleSound}
             onToggleMusic={toggleMusic}
+          />
+        ) : screen === "leaderboard" && me ? (
+          <Leaderboard
+            key={me.userId + ":" + sessionEpoch}
+            guest={me.identityKind === "GUEST"}
+            friendsEnabled={!!capabilities?.friends}
+            onLogin={() => openAccount("login")}
+            onFriends={() => openAccount("profile", "friends")}
           />
         ) : screen === "rules" ? (
           <Rules

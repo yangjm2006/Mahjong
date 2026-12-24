@@ -144,6 +144,7 @@
     flex-wrap: nowrap;
   }
   .header:has(~ .room-page) nav { order: 0; flex: 1; }
+  .header:has(~ .room-page) nav:has(button:nth-child(5)) button { padding-inline: var(--space-xs); }
   .header:has(~ .room-page) .brand-en { display: none; }
   .header:has(~ .room-page) .brand-seal { width: 30px; height: 32px; font-size: var(--text-lg); }
   .header:has(~ .room-page) .user { flex: 0 1 auto; }

@@ -9,6 +9,7 @@ import {
   profileTargetSchema,
 } from "../../shared/social.ts";
 import type { TableProfileTarget } from "../../shared/player-profile.ts";
+import { LEADERBOARD_SCOPES } from "../../shared/leaderboard.ts";
 import express, { type Request, type Response } from "express";
 import { createServer } from "node:http";
 import { createHash, randomBytes, randomInt } from "node:crypto";
@@ -961,6 +962,25 @@ function profileSeat(actor: Session, target: TableProfileTarget) {
   )
     return binding.result.seats[target.seat];
 }
+const leaderboardQuery = z
+  .object({
+    scope: z.enum(LEADERBOARD_SCOPES).default("global"),
+    page: z
+      .string()
+      .regex(/^[1-9]\d{0,8}$/)
+      .transform(Number)
+      .default(1),
+  })
+  .strict();
+route("get", "/leaderboard", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const { scope, page } = parse(leaderboardQuery, req.query);
+  limited("leaderboard:" + user(req).userId, 60);
+  const data = await store.transaction((tx) =>
+    social.leaderboard(tx, user(req), scope, page),
+  );
+  res.json({ data });
+});
 route("get", "/players/profile", async (req, res) => {
   res.set("Cache-Control", "private, no-store");
   const target = parse(profileTargetSchema, req.query);
@@ -971,7 +991,9 @@ route("get", "/players/profile", async (req, res) => {
     return social.playerProfile(
       tx,
       actor,
-      "uid" in target ? target : { seat: profileSeat(actor, target) },
+      "uid" in target || "rankKey" in target
+        ? target
+        : { seat: profileSeat(actor, target) },
     );
   });
   res.json({ data });

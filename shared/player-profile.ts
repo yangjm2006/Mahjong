@@ -1,8 +1,10 @@
 import type { HonorId } from "./honors.ts";
 import type { MatchFormat, MatchMode, MatchStats } from "./types.ts";
 
-/** Only use a known friend or a seat in the viewer's table. Never look up by nickname. */
-export type ProfileTarget = { uid: number } | TableProfileTarget;
+/** A friend's UID, a viewer-bound leaderboard entry, or a seat at the viewer's table. */
+export type ProfileTarget =
+  { uid: number } | RankProfileTarget | TableProfileTarget;
+export type RankProfileTarget = { rankKey: string };
 export type TableProfileTarget =
   { roomId: string; memberId: string } | { matchId: string; seat: number };
 

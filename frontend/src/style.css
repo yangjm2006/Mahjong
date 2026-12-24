@@ -958,6 +958,7 @@ dialog.modal::backdrop, .leave-dialog::backdrop { background: var(--color-scrim)
 }
 
 @media (max-width: 420px) {
+  .header nav:has(button:nth-child(5)) button { padding-inline: var(--space-xs); }
   .header .identity-name { max-width: 3.5em; }
   .header .user { gap: var(--space-2xs); }
   .header .account-entry { padding-inline: 0; gap: var(--space-2xs); }

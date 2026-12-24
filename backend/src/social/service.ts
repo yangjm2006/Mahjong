@@ -1,8 +1,11 @@
 import type {
   PlayerProfile,
   ProfileContact,
+  RankProfileTarget,
   TableProfileTarget,
 } from "../../../shared/player-profile.ts";
+import type { LeaderboardScope } from "../../../shared/leaderboard.ts";
+import { leaderboardUid, readLeaderboard } from "./leaderboard.ts";
 import { DEFAULT_AVATAR } from "../../../shared/avatars.ts";
 import { readHonors } from "../honors.ts";
 import { rankStats } from "../history.ts";
@@ -769,33 +772,52 @@ export class SocialService {
       version: Number(pending.version),
     };
   }
+  async leaderboard(
+    tx: Sql,
+    viewer: Pick<Identity, "userId" | "kind">,
+    scope: LeaderboardScope,
+    page: number,
+  ) {
+    if (scope === "friends") {
+      this.enabled("friends");
+      if (viewer.kind !== "ACCOUNT")
+        error("ACCOUNT_REQUIRED", "请先注册或登录账号", 403);
+    }
+    return readLeaderboard(tx, viewer.userId, scope, page, this.hooks.titleOf);
+  }
   /** The server resolves table seats from committed snapshots, never from a submitted user ID. */
   async playerProfile(
     tx: Sql,
     viewer: Pick<Identity, "userId" | "kind">,
-    target: { uid: number } | { seat: ProfileSeat },
+    target: { uid: number } | RankProfileTarget | { seat: ProfileSeat },
   ): Promise<PlayerProfile> {
     const unavailable = () =>
       error("PROFILE_UNAVAILABLE", "暂时无法查看这位玩家的主页", 403);
     let userId: string;
-    if ("uid" in target) {
-      this.enabled("friends");
-      if (viewer.kind !== "ACCOUNT") return unavailable();
+    if ("seat" in target) {
+      const peer = await this.tablePeer(tx, viewer.userId, target.seat);
+      if (!peer) return unavailable();
+      userId = peer;
+    } else {
+      if ("uid" in target) {
+        this.enabled("friends");
+        if (viewer.kind !== "ACCOUNT") return unavailable();
+      }
+      const uid =
+        "uid" in target
+          ? target.uid
+          : leaderboardUid(viewer.userId, target.rankKey);
       const person = await tx.one<{ user_id: string }>(
         "SELECT user_id FROM social_profiles WHERE uid=?",
-        [target.uid],
+        [uid],
       );
       if (
         !person ||
-        person.user_id === viewer.userId ||
+        ("uid" in target && person.user_id === viewer.userId) ||
         (await this.blocked(tx, viewer.userId, person.user_id))
       )
         return unavailable();
       userId = person.user_id;
-    } else {
-      const peer = await this.tablePeer(tx, viewer.userId, target.seat);
-      if (!peer) return unavailable();
-      userId = peer;
     }
     const profile = await tx.one(
       "SELECT u.display_name,p.avatar_id,u.kind FROM auth_users u LEFT JOIN social_profiles p ON p.user_id=u.user_id WHERE u.user_id=?",
@@ -803,6 +825,7 @@ export class SocialService {
     );
     if (!profile) return unavailable();
     const contact =
+      userId !== viewer.userId &&
       viewer.kind === "ACCOUNT" &&
       profile.kind === "ACCOUNT" &&
       this.capabilities().friends
@@ -855,13 +878,21 @@ export class SocialService {
       return { ...(await this.person(tx, id)), relationship };
     });
   }
-  async sendRequest(ctx: SocialContext, input: number | TableProfileTarget) {
+  async sendRequest(
+    ctx: SocialContext,
+    input: number | RankProfileTarget | TableProfileTarget,
+  ) {
     const target = typeof input === "number" ? { uid: input } : input;
     return this.mutate(ctx, "REQUEST_SEND", target, async (tx, s, w) => {
       // Resolve inside the serialized mutation so a transfer cannot retarget the request.
       let other: string;
-      if ("uid" in target) other = await this.target(tx, target.uid, s.userId);
-      else {
+      if ("uid" in target || "rankKey" in target) {
+        const uid =
+          "uid" in target
+            ? target.uid
+            : leaderboardUid(s.userId, target.rankKey);
+        other = await this.target(tx, uid, s.userId);
+      } else {
         const peer = await this.tablePeer(
           tx,
           s.userId,

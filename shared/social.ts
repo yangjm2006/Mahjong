@@ -45,6 +45,7 @@ export const friendInputSchema = z.object({ uid: uidSchema }).strict();
 const profileKey = z.string().min(1).max(128);
 export const profileTargetSchema = z.union([
   friendInputSchema,
+  z.object({ rankKey: z.string().min(40).max(128) }).strict(),
   z.object({ roomId: profileKey, memberId: profileKey }).strict(),
   z
     .object({

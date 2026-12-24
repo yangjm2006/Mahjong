@@ -240,6 +240,40 @@ test(
     b.on("social:changed", () => notifications++);
     assert.deepEqual(await ok(0, "/friends/suggestions"), { items: [] });
     const profilePath = "/players/profile?";
+    assert.equal((await api(6, "/leaderboard")).status, 401);
+    for (const query of ["page=0", "page=1.5", "scope=bad", "userId=x"])
+      assert.equal((await api(0, "/leaderboard?" + query)).status, 400);
+    const friendsBoard = "/leaderboard?scope=friends&page=1";
+    assert.equal((await api(8, friendsBoard)).status, 403);
+    assert.equal((await ok(8, "/leaderboard")).me, undefined);
+    assert.equal((await ok(0, friendsBoard)).total, 1);
+    const board = await api(1, "/leaderboard?scope=global");
+    assert.match(board.private!, /no-store/);
+    assert.equal(board.data.total, 4);
+    assert.deepEqual(board.data.me, { rank: 1, page: 1, rating: 900 });
+    const leader = board.data.items[0];
+    assert.equal(leader.titleId, "lantern");
+    assert.equal(leader.displayName, "甲的更新昵称");
+    assert.deepEqual(Object.keys(leader).sort(), [
+      "avatarId",
+      "displayName",
+      "matches",
+      "mine",
+      "rank",
+      "rankKey",
+      "rating",
+      "titleId",
+    ]);
+    const fromBoard =
+      profilePath + "rankKey=" + encodeURIComponent(leader.rankKey);
+    assert.deepEqual((await ok(1, fromBoard)).contact, {
+      relationship: "NONE",
+    });
+    assert.equal((await api(2, fromBoard)).status, 403);
+    assert.equal(
+      (await api(1, fromBoard + "&uid=" + profiles[0].uid)).status,
+      400,
+    );
     const friendPage = profilePath + "uid=" + profiles[0].uid;
     assert.equal((await api(6, friendPage)).status, 401);
     assert.equal((await api(1, friendPage)).status, 403);
@@ -250,10 +284,13 @@ test(
     const request = await ok(0, "/friend-requests", "POST", {
       uid: profiles[1].uid,
     });
+    assert.equal((await ok(1, friendsBoard)).total, 1);
     await ok(1, "/friend-requests/" + request.requestId + "/accept", "POST", {
       expectedVersion: request.version,
     });
     const shared = await api(1, friendPage);
+    assert.equal((await ok(1, friendsBoard)).total, 2);
+    assert.deepEqual((await ok(1, fromBoard)).contact, shared.data.contact);
     assert.match(shared.private!, /no-store/);
     assert.equal(shared.data.displayName, "甲的更新昵称");
     assert.equal(shared.data.uid, profiles[0].uid);
@@ -485,6 +522,12 @@ test(
     await ok(1, "/me/title", "PUT", { id: "east" });
     assert.equal((await ok(0, "/social/snapshot")).friends[0].titleId, "east");
     const resultPage = await ok(0, gamePage + seat);
+    const ranked = await ok(0, friendsBoard);
+    const opponent = ranked.items.find((p: { mine: boolean }) => !p.mine);
+    assert.equal(opponent.matches, 1);
+    assert.equal(opponent.rating, resultPage.rating);
+    assert.equal(opponent.titleId, "east");
+    assert(ranked.items[0].rating >= ranked.items[1].rating);
     assert.equal(resultPage.titleId, "east");
     assert(resultPage.earned.includes("east"));
     assert.equal(resultPage.stats.count, 1);
