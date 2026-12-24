@@ -1,4 +1,6 @@
 import { readLocalPreference, writeLocalPreference } from "./table-preferences";
+import { createTableSession } from "./table-chat-session";
+import type { TableMessage } from "../../shared/table-chat";
 import { useSocial } from "./use-social";
 import { Avatar } from "./Avatar";
 import { Lounge, useLoungeFields } from "./Lounge";
@@ -34,6 +36,9 @@ import { createReplayBookmarks } from "./replay-bookmarks";
 import type { AccountPage, ProfileSection } from "./account";
 import { loadSounds, playSound } from "./sounds";
 import { SoundToggles } from "./sound-toggles";
+const TableChat = lazy(() =>
+  import("./TableChat").then((m) => ({ default: m.TableChat })),
+);
 const Game = lazy(() => import("./Game").then((m) => ({ default: m.Game })));
 const Rules = lazy(() =>
   import("./rules-page").then((m) => ({ default: m.RulesPage })),
@@ -244,6 +249,45 @@ function App() {
     roomRef = useRef<Room | null>(null),
     meRef = useRef<Me | null>(null);
   meRef.current = me;
+  const memberId =
+    me && !authPaused
+      ? room?.slots.find((m) => m?.userId === me.userId)?.memberId
+      : null;
+  const chatRoomId = room?.roomId;
+  const chatGeneration = room?.lobbyGeneration;
+  const session = useMemo(
+    () =>
+      memberId && chatRoomId && chatGeneration != null
+        ? createTableSession({
+            roomId: chatRoomId,
+            lobbyGeneration: chatGeneration,
+            memberId,
+          })
+        : null,
+    [memberId, chatRoomId, chatGeneration, sessionEpoch],
+  );
+  const chatRef = useRef(session);
+  chatRef.current = session;
+  const tableChat =
+    session &&
+    me &&
+    (room?.status === "WAITING" || room?.status === "PLAYING") ? (
+      <Suspense fallback={null}>
+        <TableChat
+          key={session.scope.memberId + ":" + session.scope.lobbyGeneration}
+          session={session}
+          userId={me.userId}
+          disabled={!network || !controlReady || !binding.current}
+          send={(content) =>
+            emit("table:send", {
+              ...session.scope,
+              bindingId: binding.current,
+              content,
+            })
+          }
+        />
+      </Suspense>
+    ) : null;
   function showRoom(next: Room | null) {
     const current = roomRef.current;
     if (
@@ -316,7 +360,14 @@ function App() {
             reject(new Error("连接有变，正在重新同步"));
             return;
           }
-          if (err) reject(new Error("这一手还没有回音，正在确认"));
+          if (err)
+            reject(
+              new Error(
+                event === "table:send"
+                  ? "未收到发送回执，请查看本桌消息"
+                  : "这一手还没有回音，正在确认",
+              ),
+            );
           else if (!r?.ok)
             reject(
               Object.assign(
@@ -551,6 +602,9 @@ function App() {
         .catch((e) => {
           if (valid()) setClaimError(e.message);
         });
+    });
+    s.on("table:message", (message: TableMessage) => {
+      if (valid() && binding.current) chatRef.current?.receive(message);
     });
     s.on("social:changed", () => {
       if (valid()) void socialRefresh.current();
@@ -1204,6 +1258,7 @@ function App() {
           />
         ) : screen === "room" && room ? (
           <WaitingRoom
+            chat={tableChat}
             key={room.roomId + ":" + room.lobbyGeneration}
             room={room}
             userId={me!.userId}
@@ -1249,6 +1304,7 @@ function App() {
           />
         ) : screen === "game" && view ? (
           <Game
+            chat={tableChat}
             key={me!.userId + ":" + sessionEpoch + ":" + view.matchId}
             userId={me!.userId}
             identity={me!.userId + ":" + sessionEpoch}

@@ -47,6 +47,7 @@ function InviteLink({ code }: { code: string }) {
 }
 
 interface Props {
+  chat?: React.ReactNode;
   room: Room;
   userId: string;
   disabled: boolean;
@@ -60,6 +61,7 @@ interface Props {
 }
 
 export function WaitingRoom({
+  chat,
   room,
   userId,
   disabled,
@@ -92,6 +94,7 @@ export function WaitingRoom({
               : "人齐了，等房主开局"
             : "灯点着，等你们到齐。"}
         </h1>
+        {chat}
         <button className="text-button" disabled={disabled} onClick={onLeave}>
           离开牌桌
         </button>

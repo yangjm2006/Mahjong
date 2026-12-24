@@ -17,6 +17,7 @@ let output = "";
 class Client {
   cookie = "";
   userId = "";
+  bindingId = "";
   socket!: Socket;
   lobby: PublicLobby | null = null;
   found: MatchFound | null = null;
@@ -62,7 +63,9 @@ class Client {
     });
     this.socket.on("lobby:rooms", (l: PublicLobby) => (this.lobby = l));
     this.socket.on("match:found", (m: MatchFound) => (this.found = m));
-    assert((await this.emit("session:claim", { takeover: false })).ok);
+    const claim = await this.emit("session:claim", { takeover: false });
+    assert(claim.ok);
+    this.bindingId = claim.data.bindingId;
   }
 }
 const clients: Client[] = [];
@@ -116,6 +119,76 @@ test.after(async () => {
   child.kill("SIGTERM");
   await exited;
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("牌桌消息只发给当前席位，游客可发送，离桌后旧订阅不再收发", async () => {
+  const [a, b, c] = await Promise.all(["桌主", "同桌", "大厅"].map(login));
+  const r: Room = (
+    await a.api("POST", "/rooms", {
+      format: "EAST_ONLY",
+      rulesetId: "riichi-4p-v1.0",
+      timePresetId: "standard-v1",
+      visibility: "PUBLIC",
+    })
+  ).data;
+  const seats: Room = (await b.api("POST", "/rooms/" + r.roomId + "/join", {}))
+    .data;
+  await c.emit("lobby:watch", { watch: true });
+  await b.emit("room:watch", { roomId: r.roomId });
+  const received: any[][] = [[], [], []];
+  [a, b, c].forEach((client, i) =>
+    client.socket.on("table:message", (m) => received[i].push(m)),
+  );
+  const payload = {
+    roomId: r.roomId,
+    lobbyGeneration: r.lobbyGeneration,
+    bindingId: a.bindingId,
+    memberId: r.slots[0]!.memberId,
+    content: { kind: "emote", id: "wave" },
+  };
+  const fromB = {
+    ...payload,
+    bindingId: b.bindingId,
+    memberId: seats.slots.find((m) => m?.userId === b.userId)!.memberId,
+  };
+  assert.equal(
+    (await c.emit("table:send", { ...payload, bindingId: c.bindingId })).error
+      .code,
+    "TABLE_CHAT_UNAVAILABLE",
+  );
+  assert.equal(
+    (await a.emit("table:send", { ...payload, bindingId: "stale" })).error.code,
+    "CONTROL_REVOKED",
+  );
+  assert.equal(
+    (await a.emit("table:send", { ...payload, sender: "冒名" })).error.code,
+    "INVALID_PAYLOAD",
+  );
+  assert((await a.emit("table:send", payload)).ok);
+  await until(() => received[1].length);
+  assert.deepEqual(received[0], received[1]);
+  assert.equal(received[1][0].sender.displayName, "桌主");
+  assert.equal(received[1][0].content.id, "wave");
+  await b.api("POST", "/rooms/" + r.roomId + "/leave", { lobbyGeneration: 1 });
+  assert.equal(
+    (await b.emit("table:send", fromB)).error.code,
+    "TABLE_CHAT_UNAVAILABLE",
+  );
+  await delay(1550);
+  assert(
+    (
+      await a.emit("table:send", {
+        ...payload,
+        content: { kind: "text", text: "仅桌主能看到" },
+      })
+    ).ok,
+  );
+  await a.api("POST", "/rooms/" + r.roomId + "/leave", { lobbyGeneration: 1 });
+  await delay(50);
+  assert.deepEqual(
+    received.map((x) => x.length),
+    [2, 1, 0],
+  );
 });
 
 test("public rooms are listed live and anyone can sit, taking a bot's seat", async () => {
@@ -209,6 +282,20 @@ test("four queued players are matched straight into a running game", async () =>
   assert.equal(room.config.format, "HANCHAN");
   assert.equal(room.visibility, "PRIVATE");
   assert(room.slots.every((m) => m?.participantKind === "HUMAN"));
+  const messages: unknown[] = [];
+  for (const c of cs) c.socket.on("table:message", (m) => messages.push(m));
+  assert(
+    (
+      await cs[0].emit("table:send", {
+        bindingId: cs[0].bindingId,
+        roomId: room.roomId,
+        memberId: room.slots.find((m) => m?.userId === cs[0].userId)!.memberId,
+        lobbyGeneration: room.lobbyGeneration,
+        content: { kind: "phrase", id: "hello" },
+      })
+    ).ok,
+  );
+  await until(() => messages.length === 4);
   const status = await cs[1].api("GET", "/match/queue");
   assert.equal(status.data.queued, false);
   // Already seated: the queue refuses.

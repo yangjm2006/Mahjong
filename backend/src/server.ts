@@ -1,3 +1,4 @@
+import { TableChat, tableSendSchema } from "./table-chat.ts";
 import { SocialService } from "./social/service.ts";
 import { mountSocialRoutes } from "./social/http.ts";
 import { DEFAULT_AVATAR, nicknameSchema } from "../../shared/social.ts";
@@ -1801,6 +1802,7 @@ function on<T>(
       });
   });
 }
+const tableChat = new TableChat(store);
 const scheduleGame = enqueue;
 ns.on("connection", (socket) => {
   const enqueue = <T>(fn: () => Promise<T>) =>
@@ -1864,6 +1866,18 @@ ns.on("connection", (socket) => {
       socket.data.watchingLobby = p.watch;
       return p.watch ? publicLobby() : null;
     },
+  );
+  // Serialize membership checks with transfers, blocks and control handoffs.
+  // A room subscription alone is never sufficient to receive a message.
+  on(socket, "table:send", tableSendSchema, async (p, requestId) =>
+    enqueue(async () => {
+      ensureBinding(socket, p.bindingId);
+      return tableChat.send(u.userId, rooms.current(u.userId), p, requestId, (userId, message) => {
+        const target = bindings.get(userId);
+        if (target && auth.resolveHash(target.sessionHash)?.userId === userId)
+          ns.sockets.get(target.socketId)?.emit("table:message", message);
+      });
+    }),
   );
   on(socket, "room:watch", z.object({ roomId: id }).strict(), async (p) =>
     enqueue(async () => {
@@ -2243,6 +2257,7 @@ const cleanup = setInterval(() => {
   );
   for (const key of clocks.keys())
     if (!activeWindows.has(key)) clocks.delete(key);
+  tableChat.cleanup();
   for (const [key, v] of rate) if (Date.now() - v.at > 120000) rate.delete(key);
 }, 60000);
 if (

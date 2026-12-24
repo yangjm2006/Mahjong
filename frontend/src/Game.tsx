@@ -43,6 +43,7 @@ const endNames: Record<string, string> = {
   EXTENSION_HARD_LIMIT: "延长战走完",
 };
 export function Game({
+  chat,
   view: v,
   frame,
   network,
@@ -63,6 +64,7 @@ export function Game({
   onToggleSound,
   onToggleMusic,
 }: {
+  chat?: React.ReactNode;
   view: MatchView;
   userId: string;
   identity: string;
@@ -264,6 +266,7 @@ export function Game({
           {network ? "已连接" : "重连中，计时继续"}
           <span className="topline-format">{formatName(v.format)}</span>
         </span>
+        {!modal && !finished && hand.phase !== "HAND_RESULT" && chat}
         {table.supported && !table.portrait && (
           <button
             className="text-button"

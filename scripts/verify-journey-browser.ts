@@ -541,6 +541,88 @@ async function checkFriends() {
       fullPage: true,
     });
     checked("两位正式账号分桌就座，取消邀请保留原桌，确认后双方同步到同一张桌");
+    await a.click("牌桌聊天");
+    assert.equal(await a.tab.locator(".tc-palette button").count(), 10);
+    await a.click("大家好，请多指教！");
+    await b.tab
+      .locator(".table-chat-pop")
+      .filter({ hasText: "大家好，请多指教！" })
+      .waitFor();
+    await b.click("牌桌聊天");
+    await b.click("表情");
+    const stickers = b.tab.locator(".tc-palette .table-emote");
+    assert.equal(await stickers.count(), 12);
+    await b.click("发送表情：招手");
+    await a.tab.locator(".tc-log svg[aria-label=招手]").waitFor();
+    await a.tab.locator(".table-chat-panel").screenshot({
+      path: join(reportDir, "table-chat-quick.png"),
+    });
+    await a.click("关闭牌桌聊天");
+    const tableInput = b.tab.getByLabel("牌桌消息", { exact: true });
+    await tableInput.fill("🀄".repeat(81));
+    await b.tab
+      .locator(".tc-form [role=alert]")
+      .filter({ hasText: "每条消息最多 80 字" })
+      .waitFor();
+    await tableInput.fill("先来一局东风战吧。");
+    await b.click("发送牌桌消息");
+    await a.tab
+      .locator(".table-chat-pop")
+      .filter({ hasText: "先来一局东风战吧。" })
+      .waitFor();
+    await a.click("牌桌聊天");
+    await a.click("表情");
+    await a.click("发送表情：好运");
+    await b.tab.locator(".tc-log svg[aria-label=好运]").waitFor();
+    for (const [width, height] of [
+      [320, 640],
+      [390, 844],
+      [667, 375],
+      [1366, 840],
+    ]) {
+      await b.tab.setViewportSize({ width, height });
+      const panel = b.tab.locator(".table-chat-panel");
+      const bounds = await panel.boundingBox();
+      assert(
+        bounds &&
+          bounds.x >= 0 &&
+          bounds.y >= 0 &&
+          bounds.x + bounds.width <= width + 1,
+      );
+      assert(
+        await panel.evaluate(
+          (el: HTMLElement) => el.scrollWidth <= el.clientWidth,
+        ),
+      );
+      await b.tab.evaluate(() => window.scrollTo(0, 0));
+      await delay(120);
+      await b.tab.screenshot({
+        path: join(reportDir, "table-chat-" + width + ".png"),
+      });
+      if (width === 390)
+        await panel.screenshot({
+          path: join(reportDir, "table-chat-panel.png"),
+        });
+    }
+    await b.tab.setViewportSize({ width: 390, height: 844 });
+    await b.click("气泡已开");
+    await b.click("关闭牌桌聊天");
+    const senderInput = a.tab.getByLabel("牌桌消息", { exact: true });
+    await senderInput.fill("<b>只当文字</b>");
+    await a.tab.locator(".tc-form .primary:enabled").waitFor();
+    await senderInput.press("Enter");
+    await b.tab.locator(".table-chat-toggle b").waitFor();
+    assert.equal(await b.tab.locator(".table-chat-pop").count(), 0);
+    await b.click("牌桌聊天");
+    await b.tab.locator(".tc-log").getByText("<b>只当文字</b>").waitFor();
+    assert.equal(await b.tab.locator(".tc-log b").count(), 0);
+    await b.click("气泡已关");
+    await b.tab.keyboard.press("Escape");
+    await b.tab.locator(".table-chat-panel").waitFor({ state: "hidden" });
+    await a.click("关闭牌桌聊天");
+    checked(
+      "同桌双向收发文字、快捷语和手绘表情，关闭气泡仍可阅读，横竖屏面板不溢出",
+    );
     await b.tab.locator(".inbox-link").click();
     await b.tab.locator(".chat-contact").click();
     await inputB.fill("会话关闭后的草稿");
@@ -726,6 +808,29 @@ try {
   assert.equal(threeAssets.size, 0);
   await snapshot("game", 320, 640);
   await snapshot("game", 390, 844);
+  await click("牌桌聊天");
+  await click("表情");
+  await click("发送表情：加油");
+  await page.locator(".tc-log svg[aria-label=加油]").waitFor();
+  async function chatFits(width: number, height: number) {
+    await page.setViewportSize({ width, height });
+    await delay(240);
+    const panel = await page.locator(".table-chat-panel").boundingBox();
+    const actions = await page.locator(".action-row").boundingBox();
+    assert(
+      panel &&
+        actions &&
+        panel.height > 110 &&
+        panel.y + panel.height <= actions.y,
+      JSON.stringify({ width, panel, actions }),
+    );
+    await page.screenshot({
+      path: join(reportDir, "table-chat-game-" + width + ".png"),
+    });
+  }
+  await chatFits(320, 640);
+  await chatFits(390, 844);
+  await click("关闭牌桌聊天");
   await page.setViewportSize({ width: 1366, height: 840 });
   await delay(350);
   if (await page.locator(".game-topline").getByText("换成平面牌桌").count()) {
@@ -743,6 +848,14 @@ try {
     checked("首页、竖屏与无 WebGL 2 的横屏均未下载 3D 脚本");
   }
   await snapshot("game", 1366, 840);
+  await click("牌桌聊天");
+  await page.locator(".tc-log svg[aria-label=加油]").waitFor();
+  await chatFits(1366, 840);
+  await click("表情");
+  await chatFits(667, 375);
+  await chatFits(844, 390);
+  await click("关闭牌桌聊天");
+  checked("牌桌聊天避开出牌和计时区，切换视图保留本桌消息");
   await page.setViewportSize({ width: 390, height: 844 });
   await wait(".table-layout");
   await restartAt(".hand-panel");
