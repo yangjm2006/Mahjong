@@ -1,21 +1,18 @@
 import React, { useRef, useState } from "react";
+import { FriendChat, matchesFriend, presence } from "./friend-chat";
+import type { ChatDrafts } from "./chat-drafts";
 import { Avatar } from "./Avatar";
 import { shareText } from "./share";
 import { api, createMutationClient } from "./api";
 import type { Room, SeatTransfer } from "../../shared/types";
 import { readFriendInput, friendLink } from "../../shared/friend-link";
 import type {
+  Friend,
   FriendSuggestion,
   Relationship,
   SocialPerson,
   SocialSnapshot,
 } from "../../shared/social";
-const status = {
-  WAITING: "在桌边等人",
-  ONLINE: "在线",
-  PLAYING: "正在牌桌上",
-  OFFLINE: "离线",
-};
 export function SocialPage({
   snapshot,
   refresh,
@@ -25,6 +22,11 @@ export function SocialPage({
   onJoined,
   beforeJoin,
   invitesEnabled,
+  chatEnabled,
+  myAvatar,
+  drafts,
+  openInbox,
+  onInboxOpened,
   initialCode = "",
   onCodeConsumed,
 }: {
@@ -36,11 +38,20 @@ export function SocialPage({
   onJoined: (roomId: string) => Promise<void>;
   beforeJoin?: () => Promise<SeatTransfer | false | undefined>;
   invitesEnabled: boolean;
+  chatEnabled: boolean;
+  openInbox: boolean;
+  onInboxOpened: () => void;
+  myAvatar?: string;
+  drafts: ChatDrafts;
   /** A friend code arriving from a shared `?friend=` link. */
   initialCode?: string;
   onCodeConsumed?: () => void;
 }) {
-  const [tab, setTab] = useState<"friends" | "pending" | "blocks">("friends"),
+  const [tab, setTab] = useState<"friends" | "pending" | "blocks" | "messages">(
+      "friends",
+    ),
+    [chatId, setChatId] = useState(""),
+    [onlineOnly, setOnlineOnly] = useState(false),
     [filter, setFilter] = useState(""),
     [lookupCode, setCode] = useState(() =>
       /^\d+$/.test(initialCode) ? initialCode : "",
@@ -61,6 +72,23 @@ export function SocialPage({
       name: string;
       run: () => Promise<void>;
     } | null>(null);
+  function navigate(nextTab: typeof tab, id = "") {
+    setMessage("");
+    setError("");
+    setConfirm(null);
+    setChatId(id);
+    setTab(nextTab);
+  }
+  React.useLayoutEffect(() => {
+    if (openInbox) {
+      navigate("messages");
+      onInboxOpened();
+    }
+  }, [openInbox]);
+  const dialog = useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    if (confirm) dialog.current?.focus();
+  }, [confirm]);
   const live = useRef(true);
   const lookupVersion = useRef(0);
   const revision = useRef(snapshot?.revision);
@@ -77,7 +105,14 @@ export function SocialPage({
       controller.abort();
     };
   }, []);
-  // Recent tablemates; refetched whenever friendships or requests change.
+  // Neither messages nor read receipts change the set of recent tablemates.
+  const relationships =
+    snapshot &&
+    JSON.stringify([
+      snapshot.friends.map((f) => f.uid).sort(),
+      snapshot.receivedRequests.map((r) => r.requestId),
+      snapshot.sentRequests.map((r) => r.requestId),
+    ]);
   React.useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -93,7 +128,7 @@ export function SocialPage({
         if (!signal.aborted) setSuggestions([]);
       });
     return () => controller.abort();
-  }, [snapshot?.revision]);
+  }, [relationships]);
   const [call] = useState(createMutationClient);
   async function run(fn: () => Promise<void>) {
     if (busy) return;
@@ -251,6 +286,51 @@ export function SocialPage({
     ? (snapshot?.receivedInvitations ?? [])
     : [];
   const sentInvites = invitesEnabled ? (snapshot?.sentInvitations ?? []) : [];
+  const inviteButton = (f: SocialPerson) => {
+    const invited = sentInvites.some((i) => i.recipient.uid === f.uid);
+    return (
+      room &&
+      invitesEnabled && (
+        <button
+          className="secondary"
+          disabled={busy || !room.slots.includes(null) || invited}
+          onClick={() =>
+            run(async () => {
+              await call("/room-invitations", {
+                recipientUid: f.uid,
+                roomId: room.roomId,
+                lobbyGeneration: room.lobbyGeneration,
+                expectedRoomVersion: room.roomVersion,
+              });
+              setMessage("邀请已送到门口，5 分钟内有效");
+            })
+          }
+        >
+          {invited ? "已邀请" : "邀请入座"}
+        </button>
+      )
+    );
+  };
+  const all = snapshot?.friends ?? [];
+  const online = all.filter((f) => f.status !== "OFFLINE");
+  const friends = (onlineOnly ? online : all).filter((f) =>
+    matchesFriend(f, filter),
+  );
+  const privateChat = (chat: Friend["chat"]) =>
+    chatEnabled &&
+    chat && (
+      <button
+        className="secondary"
+        onClick={() => navigate("messages", chat.id)}
+      >
+        私聊
+        {chat.unread > 0 && (
+          <span className="social-badge" aria-hidden="true">
+            {chat.unread > 99 ? "99+" : chat.unread}
+          </span>
+        )}
+      </button>
+    );
   const receivedRequests = snapshot?.receivedRequests ?? [];
   const sentRequests = snapshot?.sentRequests ?? [];
   // A friend may accept the request from another page while this result is open.
@@ -283,7 +363,7 @@ export function SocialPage({
       <p className="page-sub">常围着一盏灯的人，记在这里</p>
       {stale && (
         <p className="account-notice">
-          连接中断，在线状态可能不是最新的；恢复后会自动刷新。
+          连接中断，好友状态和消息可能有延迟。恢复后会自动刷新。
         </p>
       )}
       {(error || syncError) && (
@@ -294,18 +374,50 @@ export function SocialPage({
       {message && <p role="status">{message}</p>}
       <nav className="social-tabs">
         <button
+          aria-current={tab === "friends" ? "page" : undefined}
           className={tab === "friends" ? "active" : ""}
-          onClick={() => setTab("friends")}
+          onClick={() => navigate("friends")}
         >
           好友
         </button>
+        {chatEnabled && (
+          <button
+            aria-current={tab === "messages" ? "page" : undefined}
+            className={tab === "messages" ? "active" : ""}
+            onClick={() => navigate("messages")}
+          >
+            消息
+            {snapshot && snapshot.counts.messages > 0 && (
+              <span className="social-badge">
+                {snapshot.counts.messages > 99
+                  ? "99+"
+                  : snapshot.counts.messages}
+              </span>
+            )}
+          </button>
+        )}
         <button
+          aria-current={tab === "pending" ? "page" : undefined}
           className={tab === "pending" ? "active" : ""}
-          onClick={() => setTab("pending")}
+          onClick={() => navigate("pending")}
         >
           待处理{pendingCount ? ` (${pendingCount})` : ""}
         </button>
       </nav>
+      {tab === "messages" &&
+        (chatEnabled && snapshot ? (
+          <FriendChat
+            friends={snapshot.friends}
+            selected={chatId}
+            select={setChatId}
+            drafts={drafts}
+            myAvatar={myAvatar}
+            refresh={refresh}
+            invite={inviteButton}
+          />
+        ) : (
+          <p>{chatEnabled ? "正在载入…" : "私聊暂时不可用"}</p>
+        ))}
       {tab === "friends" && (
         <section>
           {myUid && (
@@ -387,6 +499,96 @@ export function SocialPage({
               <span>{relationNote(foundRelationship)}</span>,
               addButton(found, foundRelationship),
             )}
+          {snapshot && snapshot.friends.length > 0 && (
+            <div className="friend-filters">
+              <div role="group" aria-label="按在线状态筛选">
+                <button
+                  aria-pressed={!onlineOnly}
+                  onClick={() => setOnlineOnly(false)}
+                >
+                  全部 {snapshot.friends.length}
+                </button>
+                <button
+                  aria-pressed={onlineOnly}
+                  onClick={() => setOnlineOnly(true)}
+                >
+                  在线 {online.length}
+                </button>
+              </div>
+              <input
+                type="search"
+                aria-label="筛选好友"
+                placeholder="搜索昵称或 UID"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              />
+            </div>
+          )}
+          {!snapshot ? (
+            <p>正在载入…</p>
+          ) : !snapshot.friends.length ? (
+            <p className="muted">
+              灯下还没有熟面孔。分享你的好友链接，或从「最近同桌」里一键添加。
+            </p>
+          ) : !friends.length ? (
+            <p className="muted">
+              {onlineOnly && !online.length
+                ? "暂无好友在线，切到「全部」可以给好友留言。"
+                : "没有匹配的好友"}
+            </p>
+          ) : (
+            friends.map((f) =>
+              card(
+                "friend-" + f.uid,
+                f,
+                <span>{presence[f.status]}</span>,
+                <>
+                  {privateChat(f.chat)}
+                  {inviteButton(f)}
+                  <button
+                    className="text-button"
+                    onClick={() =>
+                      setConfirm({
+                        name: `和 ${f.displayName} 解除好友？双方的聊天记录都会清除。`,
+                        run: async () => {
+                          await call("/friends/" + f.uid, {}, "DELETE");
+                        },
+                      })
+                    }
+                  >
+                    解除好友
+                  </button>
+                  <button
+                    className="text-button"
+                    onClick={() =>
+                      setConfirm({
+                        name: `屏蔽 ${f.displayName}？好友关系和双方的聊天记录都会清除。对方将不能再加你或邀请你，但仍能用房间邀请码同桌。`,
+                        run: async () => {
+                          await call("/blocks", { uid: f.uid });
+                        },
+                      })
+                    }
+                  >
+                    屏蔽
+                  </button>
+                </>,
+              ),
+            )
+          )}
+          {room && invitesEnabled && (
+            <p className="muted">
+              邀请不占座；有空位时才能邀请，假想妖占着的座位请先请离。
+            </p>
+          )}
+          <button
+            className="text-button"
+            onClick={() => {
+              navigate("blocks");
+              void run(() => loadBlocks());
+            }}
+          >
+            已屏蔽的人
+          </button>
           {suggestions && suggestions.length > 0 && (
             <section className="friend-suggestions">
               <h2>最近同桌</h2>
@@ -406,99 +608,6 @@ export function SocialPage({
               )}
             </section>
           )}
-          {snapshot && snapshot.friends.length > 8 && (
-            <label>
-              找好友
-              <input
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                placeholder="名字"
-              />
-            </label>
-          )}
-          {!snapshot ? (
-            <p>正在载入…</p>
-          ) : !snapshot.friends.length ? (
-            <p className="muted">
-              灯下还没有熟面孔。分享你的好友链接，或从「最近同桌」里一键添加。
-            </p>
-          ) : (
-            snapshot.friends
-              .filter((f) =>
-                f.displayName
-                  .normalize("NFC")
-                  .toLocaleLowerCase()
-                  .includes(filter.normalize("NFC").toLocaleLowerCase()),
-              )
-              .map((f) =>
-                card(
-                  "friend-" + f.uid,
-                  f,
-                  <span>{status[f.status]}</span>,
-                  <>
-                    {room && invitesEnabled && (
-                      <button
-                        className="secondary"
-                        disabled={busy || !room.slots.includes(null)}
-                        onClick={() =>
-                          run(async () => {
-                            await call("/room-invitations", {
-                              recipientUid: f.uid,
-                              roomId: room.roomId,
-                              lobbyGeneration: room.lobbyGeneration,
-                              expectedRoomVersion: room.roomVersion,
-                            });
-                            setMessage("邀请已送到门口，5 分钟内有效");
-                          })
-                        }
-                      >
-                        邀请入座
-                      </button>
-                    )}
-                    <button
-                      className="text-button"
-                      onClick={() =>
-                        setConfirm({
-                          name: `和 ${f.displayName} 解除好友？`,
-                          run: async () => {
-                            await call("/friends/" + f.uid, {}, "DELETE");
-                          },
-                        })
-                      }
-                    >
-                      解除好友
-                    </button>
-                    <button
-                      className="text-button"
-                      onClick={() =>
-                        setConfirm({
-                          name: `屏蔽 ${f.displayName}？对方将不能再加你或邀请你，但仍能用房间邀请码同桌。`,
-                          run: async () => {
-                            await call("/blocks", { uid: f.uid });
-                          },
-                        })
-                      }
-                    >
-                      屏蔽
-                    </button>
-                  </>,
-                ),
-              )
-          )}
-          {room && invitesEnabled && (
-            <p className="muted">
-              邀请不占座；有空位时才能邀请，假想妖占着的座位请先请离。
-            </p>
-          )}
-          <button
-            className="text-button"
-            onClick={() => {
-              setTab("blocks");
-              void run(() => loadBlocks());
-            }}
-          >
-            已屏蔽的人
-          </button>
         </section>
       )}
       {tab === "pending" && (
@@ -631,7 +740,7 @@ export function SocialPage({
       )}
       {tab === "blocks" && (
         <section>
-          <button className="text-button" onClick={() => setTab("friends")}>
+          <button className="text-button" onClick={() => navigate("friends")}>
             返回好友
           </button>
           <h2>已屏蔽的人</h2>
@@ -664,6 +773,11 @@ export function SocialPage({
       )}
       {confirm && (
         <section
+          ref={dialog}
+          tabIndex={-1}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && !busy) setConfirm(null);
+          }}
           className="social-confirm"
           role="alertdialog"
           aria-label="确认"
@@ -682,7 +796,9 @@ export function SocialPage({
           >
             确定
           </button>
-          <button onClick={() => setConfirm(null)}>取消</button>
+          <button disabled={busy} onClick={() => setConfirm(null)}>
+            取消
+          </button>
         </section>
       )}
     </section>

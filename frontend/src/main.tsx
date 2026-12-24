@@ -179,10 +179,13 @@ function App() {
       profileEditing?: boolean;
       sessionManagement?: boolean;
       friends?: boolean;
+      friendChat?: boolean;
       friendInvitations?: boolean;
     } | null>(null),
     [accountPage, setAccountPage] = useState<AccountPage>("profile"),
-    [profileSection, setProfileSection] = useState<ProfileSection>("profile"),
+    [profileSection, setProfileSection] = useState<ProfileSection | "messages">(
+      "profile",
+    ),
     [friendFromLink, setFriendFromLink] = useState(
       () => new URLSearchParams(location.search).get("friend") ?? "",
     ),
@@ -202,6 +205,13 @@ function App() {
     me?.identityKind === "ACCOUNT" && capabilities?.friends
       ? (social.snapshot?.counts.total ?? 0)
       : 0;
+  const showInbox =
+    screen !== "game" &&
+    me?.identityKind === "ACCOUNT" &&
+    !authPaused &&
+    capabilities?.friendChat;
+  const unread = social.snapshot?.counts.messages ?? 0;
+  const profileAlerts = friendsPending - (showInbox ? unread : 0);
   const socialRefresh = useRef(social.refresh);
   socialRefresh.current = social.refresh;
   const initialReplayIntent = useRef(
@@ -955,7 +965,7 @@ function App() {
   }
   function openAccount(
     page: AccountPage = "profile",
-    section: ProfileSection = "profile",
+    section: ProfileSection | "messages" = "profile",
   ) {
     setAccountPage(page);
     setProfileSection(section);
@@ -1030,6 +1040,20 @@ function App() {
               牌桌
             </button>
           )}
+          {showInbox && (
+            <button
+              className="inbox-link"
+              aria-label={unread ? `好友消息，${unread} 条未读` : "好友消息"}
+              onClick={() => openAccount("profile", "messages")}
+            >
+              消息
+              {unread > 0 && (
+                <span className="social-badge" aria-hidden="true">
+                  {unread > 99 ? "99+" : unread}
+                </span>
+              )}
+            </button>
+          )}
           <button
             className={screen === "rules" ? "active" : ""}
             onClick={showRules}
@@ -1047,8 +1071,8 @@ function App() {
           <button
             className={`account-entry${screen === "account" ? " active" : ""}`}
             aria-label={
-              friendsPending
-                ? `个人信息，${friendsPending} 条待处理`
+              profileAlerts
+                ? `个人信息，${profileAlerts} 条好友通知`
                 : "个人信息"
             }
             onClick={() => openAccount(me ? "profile" : "login")}
@@ -1060,9 +1084,9 @@ function App() {
             {me?.identityKind === "GUEST" && (
               <span className="identity-kind">游客</span>
             )}
-            {friendsPending > 0 && (
+            {profileAlerts > 0 && (
               <span className="social-badge" aria-hidden="true">
-                {friendsPending}
+                {profileAlerts > 99 ? "99+" : profileAlerts}
               </span>
             )}
           </button>
@@ -1278,7 +1302,9 @@ function App() {
               <AccountPanel
                 hidden={screen !== "account"}
                 key={accountPage}
-                section={profileSection}
+                section={
+                  profileSection === "messages" ? "friends" : profileSection
+                }
                 onSection={setProfileSection}
                 friendsBadge={friendsPending}
                 history={
@@ -1308,6 +1334,11 @@ function App() {
                           : null
                       }
                       invitesEnabled={!!capabilities?.friendInvitations}
+                      chatEnabled={!!capabilities?.friendChat}
+                      openInbox={profileSection === "messages"}
+                      onInboxOpened={() => setProfileSection("friends")}
+                      drafts={social.drafts}
+                      myAvatar={me.avatarId}
                       beforeJoin={confirmTransfer}
                       initialCode={friendFromLink}
                       onCodeConsumed={consumeFriendLink}

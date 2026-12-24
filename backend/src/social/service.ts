@@ -1,5 +1,12 @@
 import { randomUUID, createHash } from "node:crypto";
 import { normalizeAvatar } from "./avatar-image.ts";
+import { ensureChat } from "./schema.ts";
+import {
+  advanceRead,
+  appendMessage,
+  chatSummaries,
+  getMessages,
+} from "./chat.ts";
 import type { Store } from "../store.ts";
 import type { Sql } from "../sql.ts";
 import { AuthService } from "../auth/service.ts";
@@ -94,6 +101,7 @@ export class SocialService {
     requestHour: 10,
     requestDay: 30,
     inviteHour: 30,
+    messageMinute: 40,
     stateMinute: 60,
     passwordAccount: 5,
     passwordIp: 20,
@@ -121,6 +129,7 @@ export class SocialService {
       profileEditing: on("PROFILE_EDITING_ENABLED"),
       sessionManagement: on("SESSION_MANAGEMENT_ENABLED"),
       friends: on("FRIENDS_ENABLED"),
+      friendChat: on("FRIENDS_ENABLED") && on("FRIEND_CHAT_ENABLED"),
       friendInvitations:
         on("FRIENDS_ENABLED") && on("FRIEND_INVITATIONS_ENABLED"),
       socialSchemaVersion: 1,
@@ -455,6 +464,14 @@ export class SocialService {
                 "profile:" + s.userId,
                 HOUR,
                 this.limits.profileWrites,
+              );
+            } else if (name === "CHAT_SEND" || name === "CHAT_READ") {
+              this.enabled("friendChat");
+              await this.limit(
+                tx,
+                name + ":" + s.userId,
+                MIN,
+                name === "CHAT_SEND" ? this.limits.messageMinute : 120,
               );
             } else if (!name.startsWith("DEVICE_")) {
               this.enabled(
@@ -822,6 +839,7 @@ export class SocialService {
       "INSERT INTO friendships(pair_key,low_id,high_id,created_at) VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
       [r.pair_key, low, high, this.now()],
     );
+    await ensureChat(tx, r.pair_key);
     await this.finish(
       tx,
       "friend_requests",
@@ -830,6 +848,42 @@ export class SocialService {
       "ACCEPTED",
       w,
     );
+  }
+  async messages(
+    ctx: SocialContext,
+    id: string,
+    cursor: { before?: number; after?: number } = {},
+  ) {
+    this.enabled("friendChat");
+    return this.store.transaction(async (tx) => {
+      const s = await this.actor(tx, ctx);
+      return getMessages(tx, s.userId, id, cursor);
+    });
+  }
+  async sendMessage(ctx: SocialContext, id: string, text: string) {
+    return this.mutate(ctx, "CHAT_SEND", { id, text }, async (tx, s, w) => {
+      const { seq, other } = await appendMessage(
+        tx,
+        s.userId,
+        id,
+        text,
+        this.now(),
+      );
+      w.changed.add(s.userId);
+      w.changed.add(other);
+      // Idempotency receipts, audit events and push notifications never copy the body.
+      return { seq };
+    });
+  }
+  async readMessages(ctx: SocialContext, id: string, through: number) {
+    return this.mutate(ctx, "CHAT_READ", { id, through }, async (tx, s, w) => {
+      const result = await advanceRead(tx, s.userId, id, through);
+      if (result.changed) {
+        w.changed.add(s.userId);
+        w.changed.add(result.other);
+      }
+      return { through: result.through };
+    });
   }
   /** Account players from your recent tables who are not yet friends: one tap to add. */
   async suggestions(ctx: SocialContext) {
@@ -1210,6 +1264,10 @@ export class SocialService {
         const friendsById = pairs.map((r) =>
           String(r.low_id === s.userId ? r.high_id : r.low_id),
         );
+        const chats =
+          this.capabilities().friendChat && friendsById.length
+            ? await chatSummaries(tx, s.userId)
+            : null;
         const ids = new Set(friendsById);
         for (const row of [...requests, ...invitations]) {
           ids.add(row.sender_id);
@@ -1224,10 +1282,17 @@ export class SocialService {
             if (ids.has(c.userId) && this.auth.resolveHash(c.hash))
               online.add(c.userId);
         const friends = [];
+        let messages = 0;
         for (const id of friendsById) {
           const profile = people.get(id);
-          if (profile)
-            friends.push({ ...profile, status: this.presence(id, online) });
+          if (!profile) continue;
+          const chat = chats?.get(id);
+          messages += chat?.unread ?? 0;
+          friends.push({
+            ...profile,
+            status: this.presence(id, online),
+            ...(chat && { chat }),
+          });
         }
         const order = { WAITING: 0, ONLINE: 1, PLAYING: 2, OFFLINE: 3 };
         friends.sort(
@@ -1309,7 +1374,9 @@ export class SocialService {
           counts: {
             requests: receivedRequests.length,
             invitations: receivedInvitations.length,
-            total: receivedRequests.length + receivedInvitations.length,
+            messages,
+            total:
+              receivedRequests.length + receivedInvitations.length + messages,
           },
           revision,
           serverTime: this.now(),

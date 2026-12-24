@@ -3,6 +3,7 @@ import express from "express";
 import { z } from "zod";
 import { transferSchema } from "../lobby.ts";
 import { AuthError } from "../auth/types.ts";
+import { CHAT_MAX_LENGTH } from "../../../shared/chat.ts";
 import type { SocialService, SocialContext } from "./service.ts";
 import {
   profileUpdateSchema,
@@ -146,6 +147,36 @@ export function mountSocialRoutes(
     s.revokeDevices(ctx(r, true), p.currentPassword, null, p.flowId),
   );
   route("get", "/social/snapshot", empty, (r) => s.snapshot(ctx(r)));
+  const chatId = (r: Request) => z.uuid().parse(r.params.chatId);
+  const seq = z
+    .string()
+    .regex(/^(0|[1-9]\d{0,9})$/)
+    .transform(Number)
+    .pipe(z.number().max(2147483647));
+  route(
+    "get",
+    "/chats/:chatId/messages",
+    z
+      .object({
+        before: seq.pipe(z.number().positive()).optional(),
+        after: seq.optional(),
+      })
+      .strict()
+      .refine((v) => v.before === undefined || v.after === undefined),
+    (r, p) => s.messages(ctx(r), chatId(r), p),
+  );
+  route(
+    "post",
+    "/chats/:chatId/messages",
+    z.object({ text: z.string().max(CHAT_MAX_LENGTH * 2) }).strict(),
+    (r, p) => s.sendMessage(ctx(r, true), chatId(r), p.text),
+  );
+  route(
+    "post",
+    "/chats/:chatId/read",
+    z.object({ through: z.number().int().positive() }).strict(),
+    (r, p) => s.readMessages(ctx(r, true), chatId(r), p.through),
+  );
   route("get", "/friends/suggestions", empty, (r) => s.suggestions(ctx(r)));
   route(
     "post",

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
+import { createChatDrafts } from "./chat-drafts";
 import type { SocialSnapshot } from "../../shared/social";
 export function useSocial(
   identity: string | null,
@@ -9,6 +10,14 @@ export function useSocial(
   const [snapshot, setSnapshot] = useState<SocialSnapshot | null>(null),
     [error, setError] = useState("");
   const [snapshotIdentity, setSnapshotIdentity] = useState<string | null>(null);
+  const drafts = useMemo(createChatDrafts, [identity, enabled]);
+  useEffect(() => {
+    if (snapshot && snapshotIdentity === identity) {
+      drafts.retain(
+        new Set(snapshot.friends.flatMap((f) => (f.chat ? [f.chat.id] : []))),
+      );
+    }
+  }, [drafts, snapshot, snapshotIdentity, identity]);
   const generation = useRef(0),
     busy = useRef(false),
     again = useRef(false);
@@ -35,7 +44,13 @@ export function useSocial(
       );
       setError("");
     } catch (e) {
-      if (current === generation.current) setError((e as Error).message);
+      if (current === generation.current) {
+        if ([401, 403].includes((e as { status: number }).status)) {
+          setSnapshot(null);
+          drafts.retain(new Set());
+        }
+        setError((e as Error).message);
+      }
     } finally {
       if (current === generation.current) {
         busy.current = false;
@@ -45,7 +60,7 @@ export function useSocial(
         }
       }
     }
-  }, [identity, enabled]);
+  }, [identity, enabled, drafts]);
   useEffect(() => {
     generation.current++;
     busy.current = false;
@@ -53,24 +68,28 @@ export function useSocial(
     setSnapshot(null);
     setError("");
     if (!identity || !enabled) return;
-    void refresh();
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
-    }, 30000);
     const visible = () => {
       if (document.visibilityState === "visible") void refresh();
     };
     document.addEventListener("visibilitychange", visible);
     return () => {
       generation.current++;
-      clearInterval(timer);
       document.removeEventListener("visibilitychange", visible);
     };
   }, [identity, enabled, refresh]);
   useEffect(() => {
-    if (connected) void refresh();
-  }, [connected, refresh]);
+    if (!identity || !enabled) return;
+    void refresh();
+    const timer = setInterval(
+      () => {
+        if (document.visibilityState === "visible") void refresh();
+      },
+      connected ? 30000 : 5000,
+    );
+    return () => clearInterval(timer);
+  }, [connected, refresh, identity, enabled]);
   return {
+    drafts,
     snapshot: snapshotIdentity === identity ? snapshot : null,
     refresh,
     error,

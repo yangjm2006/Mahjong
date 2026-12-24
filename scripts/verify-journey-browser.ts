@@ -7,6 +7,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { CHAT_PAGE_SIZE } from "../shared/chat.ts";
 import { AVATARS } from "../shared/avatars.ts";
 import { avatarPNG } from "../tests/avatar-fixture.ts";
 import { fixture } from "../tests/social-fixture.ts";
@@ -38,6 +39,12 @@ const context = await browser.newContext({ locale: "zh-CN", hasTouch: touch });
 const page = await context.newPage();
 page.setDefaultTimeout(12000);
 const accounts = await fixture(undefined, Date.now());
+await accounts.social.updateProfile(accounts.ctx(1), {
+  expectedProfileVersion: (await accounts.social.profile(accounts.ctx(1)))
+    .profileVersion,
+  displayName: "竹间听雨",
+  avatarId: "bamboo",
+});
 await accounts.store.close();
 let server: ChildProcess | undefined;
 let serverOutput = "";
@@ -273,6 +280,12 @@ async function checkFriends() {
     );
     await a.click("取消");
     checked("正式账号本机裁剪并上传头像，保留未提交的昵称，改名冷却生效");
+    await a.click("编辑资料");
+    await a.click("白鹤");
+    await a.click("保存");
+    await a.tab
+      .locator('.account-entry img[src="/avatars/crane.svg"]')
+      .waitFor();
     await a.tab.locator(".profile-tabs").getByText("好友").click();
     await a.click("分享好友链接");
     const link = await a.tab.locator(".my-uid input[readonly]").inputValue();
@@ -312,6 +325,183 @@ async function checkFriends() {
     await a.click("同意");
     await b.tab.getByText("已经是好友", { exact: true }).waitFor();
     checked("手动分享与粘贴好友链接，旧查询晚到不覆盖新结果，好友关系双向更新");
+    const filter = b.tab.getByLabel("筛选好友");
+    await filter.fill("没有这个昵称");
+    await b.tab.getByText("没有匹配的好友").waitFor();
+    await filter.fill(String(accounts.uids[0]));
+    await b.click("在线 1");
+    await b.click("私聊");
+    const inputA = a.tab.getByLabel("私聊消息");
+    const inputB = b.tab.getByLabel("私聊消息");
+    const hello = "晚上一起打个东风战吗？🀄";
+    await b.click("一起打个东风战吗？");
+    assert.equal(await inputB.inputValue(), "一起打个东风战吗？");
+    assert.equal(await b.tab.locator(".chat-bubble").count(), 0);
+    await inputB.fill(hello);
+    await b.click("发送");
+    await a.tab
+      .locator(".social-tabs button")
+      .filter({ hasText: /消息.*1/ })
+      .waitFor();
+    assert.equal(
+      await a.tab.locator(".inbox-link .social-badge").innerText(),
+      "1",
+    );
+    await a.tab
+      .locator(".social-tabs button")
+      .filter({ hasText: /消息/ })
+      .click();
+    await a.tab.locator(".chat-contact").filter({ hasText: hello }).waitFor();
+    await a.tab
+      .locator(".chat-shell")
+      .screenshot({ path: join(reportDir, "inbox-390.png") });
+    await a.tab.locator(".chat-contact").click();
+    await a.tab.locator(".chat-bubble").filter({ hasText: hello }).waitFor();
+    await b.tab.locator(".chat-receipt").filter({ hasText: "已读" }).waitFor();
+    await a.tab
+      .locator(".inbox-link .social-badge")
+      .waitFor({ state: "hidden" });
+    checked("好友离开会话仍收到角标和摘要，选中后两端同步已读");
+    const reply = "好呀，八点见！";
+    await inputA.fill(reply);
+    await a.tab
+      .locator(".social-tabs")
+      .getByText("好友", { exact: true })
+      .click();
+    await a.click("私聊");
+    assert.equal(await inputA.inputValue(), reply);
+    await a.click("发送");
+    await b.tab.locator(".chat-bubble").filter({ hasText: reply }).waitFor();
+    const follow = "我来开桌，等会儿邀请你。";
+    await b.tab.route("**/chats/*/messages", async (route: any) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await route.fetch();
+      await route.abort("failed");
+    });
+    await inputB.fill(follow);
+    await b.click("发送");
+    await b.tab.getByText("发送结果未确认，重试不会重复发送").waitFor();
+    await b.tab.unroute("**/chats/*/messages");
+    await b.click("重试");
+    await b.tab.waitForFunction(
+      () =>
+        document.querySelector<HTMLTextAreaElement>(".chat-compose textarea")
+          ?.value === "",
+    );
+    await a.tab.locator(".chat-bubble").filter({ hasText: follow }).waitFor();
+    await b.tab.locator(".chat-receipt").filter({ hasText: "已读" }).waitFor();
+    assert.equal(
+      await a.tab.locator(".chat-bubble").filter({ hasText: follow }).count(),
+      1,
+    );
+    checked("双向私聊免刷新，切走保留草稿，丢失发送回执后重试未重复");
+    for (const width of [320, 390, 1280]) {
+      await b.tab.setViewportSize({ width, height: 844 });
+      assert(
+        await b.tab
+          .locator(".chat-thread")
+          .evaluate((el: HTMLElement) => el.scrollWidth <= el.clientWidth),
+      );
+      await b.tab
+        .locator(".chat-shell")
+        .screenshot({ path: join(reportDir, "chat-" + width + ".png") });
+      if (width === 1280)
+        await b.tab.screenshot({
+          path: join(reportDir, "chat-page.png"),
+          fullPage: true,
+        });
+    }
+    await b.tab.setViewportSize({ width: 390, height: 844 });
+    await b.click("返回会话列表");
+    await b.tab.locator(".chat-contact").click();
+    await inputB.fill("   ");
+    assert(
+      await b.tab
+        .getByRole("button", { name: "发送", exact: true })
+        .isDisabled(),
+    );
+    await inputB.fill("🀄".repeat(501));
+    assert(
+      await b.tab
+        .getByRole("button", { name: "发送", exact: true })
+        .isDisabled(),
+    );
+    await inputB.fill("<em>普通文字</em>");
+    await b.click("发送");
+    await a.tab
+      .locator(".chat-bubble")
+      .filter({ hasText: "<em>普通文字</em>" })
+      .waitFor();
+    assert.equal(await a.tab.locator(".chat-bubble em").count(), 0);
+    checked("手机与桌面会话无横溢，拒绝空白和超长消息，标签按纯文本渲染");
+    await b.tab.locator(".chat-receipt").filter({ hasText: "已读" }).waitFor();
+    await a.tab.goto("about:blank");
+    const backlog = CHAT_PAGE_SIZE + 1;
+    await b.tab.evaluate(async (count: number) => {
+      const snapshot = await (await fetch("/api/v2/social/snapshot")).json();
+      const id = snapshot.data.friends[0].chat.id;
+      for (let i = 1; i <= count; i++) {
+        const sent = await fetch("/api/v2/chats/" + id + "/messages", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": crypto.randomUUID(),
+          },
+          body: JSON.stringify({ text: "离线留言 " + i }),
+        });
+        if (!sent.ok) throw new Error("积压消息发送失败 " + sent.status);
+      }
+    }, backlog);
+    await a.tab.goto(origin);
+    await a.click("好友消息，" + backlog + " 条未读");
+    await a.tab.locator(".chat-contact").click();
+    const log = a.tab.locator(".chat-log");
+    const count = a.tab.locator(".inbox-link .social-badge");
+    await log.getByText("离线留言 1", { exact: true }).waitFor();
+    assert.equal(await log.locator(".chat-bubble").count(), CHAT_PAGE_SIZE);
+    assert.equal(await count.innerText(), String(backlog));
+    await log.evaluate((el: HTMLElement) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await a.tab.getByRole("button", { name: "好友消息，1 条未读" }).waitFor();
+    await a.click("继续阅读");
+    await log.getByText("离线留言 " + backlog, { exact: true }).waitFor();
+    await log.evaluate((el: HTMLElement) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await count.waitFor({ state: "hidden" });
+    await a.click("返回会话列表");
+    await a.tab.locator(".chat-contact").click();
+    await a.click("加载更早消息");
+    await log.getByText(hello, { exact: true }).waitFor();
+    assert.equal(await log.locator(".chat-bubble").count(), backlog + 4);
+    await log.evaluate((el: HTMLElement) => {
+      el.scrollTop = 0;
+    });
+    await a.tab.locator(".chat-jump").waitFor();
+    await inputB.fill("翻历史时收到的新消息");
+    await b.click("发送");
+    await log.getByText("翻历史时收到的新消息").waitFor();
+    assert.equal(await log.evaluate((el: HTMLElement) => el.scrollTop), 0);
+    assert.equal(await count.innerText(), "1");
+    await a.tab.locator(".chat-jump").click();
+    await count.waitFor({ state: "hidden" });
+    checked("离线积压分批阅读，回看历史时新消息不抢滚动位置，回到底部才读完");
+    await inputA.fill("重连后继续聊");
+    const disconnected = a.tab.locator(".social-page .account-notice");
+    await stop();
+    await disconnected.waitFor();
+    await start();
+    await disconnected.waitFor({ state: "hidden" });
+    assert.equal(await inputA.inputValue(), "重连后继续聊");
+    if (await a.tab.evaluate(() => matchMedia("(pointer:fine)").matches))
+      await inputA.press("Enter");
+    else await a.click("发送");
+    await b.tab
+      .locator(".chat-bubble")
+      .filter({ hasText: "重连后继续聊" })
+      .waitFor();
+    checked("服务重启后自动恢复会话和草稿，可继续收发");
     for (const user of [a, b]) {
       await user.click("首页");
       await user.click("点灯开桌");
@@ -321,6 +511,7 @@ async function checkFriends() {
       source = await b.code();
     assert.notEqual(source, target);
     await a.click("邀请好友");
+    await a.click("私聊");
     await a.click("邀请入座");
     await b.click("邀请好友");
     await b.pending();
@@ -350,6 +541,22 @@ async function checkFriends() {
       fullPage: true,
     });
     checked("两位正式账号分桌就座，取消邀请保留原桌，确认后双方同步到同一张桌");
+    await b.tab.locator(".inbox-link").click();
+    await b.tab.locator(".chat-contact").click();
+    await inputB.fill("会话关闭后的草稿");
+    await a.click("邀请好友");
+    await a.click("解除好友");
+    await a.tab
+      .locator(".social-confirm")
+      .getByText(/双方的聊天记录都会清除/)
+      .waitFor();
+    await a.click("确定");
+    await b.tab.getByText("还没有可以私聊的好友").waitFor();
+    assert.equal(await inputB.count(), 0);
+    assert.equal(await b.tab.locator(".chat-bubble").count(), 0);
+    checked(
+      "按在线状态和 UID 找好友，确认解除关系后对方正在打开的会话同步关闭",
+    );
   } catch (error) {
     for (const [name, user] of [
       ["sender", a],
@@ -588,7 +795,10 @@ try {
   await page.getByLabel("播放速度").selectOption("4");
   await click("播放");
   await delay(2300);
-  await click("暂停");
+  // A short abortive draw may have finished before the pause at 4x.
+  if (await button("重播").isVisible())
+    assert.equal(await range.inputValue(), await range.getAttribute("max"));
+  else await click("暂停");
   await delay(600);
   const step = Number(await range.inputValue());
   assert(step > 4);

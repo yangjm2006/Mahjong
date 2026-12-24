@@ -267,7 +267,9 @@ export function AccountPanel({
             >
               {label}
               {key === "friends" && friendsBadge > 0 && (
-                <span className="social-badge">{friendsBadge}</span>
+                <span className="social-badge">
+                  {friendsBadge > 99 ? "99+" : friendsBadge}
+                </span>
               )}
             </button>
           ))}

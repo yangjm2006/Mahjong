@@ -9,6 +9,9 @@ export const SOCIAL_SCHEMA = [
   "CREATE INDEX IF NOT EXISTS social_session_user ON social_sessions(user_id,session_id)",
   "CREATE TABLE IF NOT EXISTS friendships (pair_key TEXT PRIMARY KEY,low_id TEXT NOT NULL,high_id TEXT NOT NULL,created_at BIGINT NOT NULL,UNIQUE(low_id,high_id),CHECK(low_id<high_id))",
   "CREATE INDEX IF NOT EXISTS friendship_high ON friendships(high_id)",
+  "CREATE TABLE IF NOT EXISTS friend_chats (pair_key TEXT PRIMARY KEY REFERENCES friendships(pair_key) ON DELETE CASCADE, chat_id TEXT NOT NULL UNIQUE, last_seq INTEGER NOT NULL DEFAULT 0, low_read INTEGER NOT NULL DEFAULT 0, high_read INTEGER NOT NULL DEFAULT 0)",
+  "CREATE TABLE IF NOT EXISTS friend_messages (chat_id TEXT NOT NULL REFERENCES friend_chats(chat_id) ON DELETE CASCADE, seq INTEGER NOT NULL, from_low INTEGER NOT NULL CHECK(from_low IN (0,1)), body TEXT NOT NULL, sent_at BIGINT NOT NULL, PRIMARY KEY(chat_id,seq))",
+  "CREATE INDEX IF NOT EXISTS friend_messages_inbox ON friend_messages(chat_id,from_low,seq)",
   "CREATE TABLE IF NOT EXISTS friend_requests (request_id TEXT PRIMARY KEY,pair_key TEXT NOT NULL,sender_id TEXT NOT NULL,recipient_id TEXT NOT NULL,state TEXT NOT NULL,created_at BIGINT NOT NULL,expires_at BIGINT NOT NULL,version INTEGER NOT NULL,CHECK(sender_id<>recipient_id))",
   "CREATE UNIQUE INDEX IF NOT EXISTS friend_request_pending ON friend_requests(pair_key) WHERE state='PENDING'",
   "CREATE INDEX IF NOT EXISTS friend_request_recipient ON friend_requests(recipient_id,state,expires_at)",
@@ -29,6 +32,12 @@ export const SOCIAL_SCHEMA = [
 ];
 /** The first UID handed out; accounts then count up in registration order. */
 export const FIRST_UID = 100000;
+export async function ensureChat(tx: Sql, key: string) {
+  await tx.query(
+    "INSERT INTO friend_chats(pair_key,chat_id) VALUES(?,?) ON CONFLICT(pair_key) DO NOTHING",
+    [key, randomUUID()],
+  );
+}
 /**
  * Every account gets a permanent numeric UID the moment it becomes an
  * account: at registration, or when a guest upgrades. Guests have no row
@@ -129,6 +138,10 @@ export async function migrateSocial(tx: Sql, now = Date.now()) {
   for (const statement of SOCIAL_SCHEMA) await tx.query(statement);
   await migrateUid(tx);
   await protectUid(tx);
+  for (const row of await tx.rows(
+    "SELECT f.pair_key FROM friendships f LEFT JOIN friend_chats c ON c.pair_key=f.pair_key WHERE c.chat_id IS NULL",
+  ))
+    await ensureChat(tx, row.pair_key);
   for (const a of await tx.rows("SELECT user_id FROM auth_accounts"))
     await ensureSocialProfile(tx, a.user_id);
   for (const s of await tx.rows(

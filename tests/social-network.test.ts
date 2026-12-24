@@ -237,6 +237,34 @@ test(
       ).status,
       404,
     );
+    assert(caps.friendChat);
+    const { chat } = (await ok(1, "/social/snapshot")).friends[0];
+    const messages = "/chats/" + chat.id + "/messages";
+    assert.equal((await api(7, messages)).status, 401);
+    assert.equal((await api(8, messages)).status, 403);
+    assert.equal((await api(2, messages)).status, 404);
+    for (const query of ["?before=1&after=0", "?before=0", "?after=-1"]) {
+      assert.equal((await api(0, messages + query)).status, 400);
+    }
+    assert.equal((await api(0, messages, "POST", { text: " " })).status, 400);
+    const text = "灯下见🀄";
+    const key = randomUUID();
+    const pushed = new Promise((resolve) => b.once("social:changed", resolve));
+    for (let i = 0; i < 2; i++) {
+      const sent = await api(0, messages, "POST", { text }, key);
+      assert.deepEqual(sent.data, { seq: 1 });
+    }
+    assert(!String(JSON.stringify(await pushed)).includes(text));
+    const page = await api(1, messages + "?after=0");
+    assert.equal(page.private, "no-store");
+    assert.equal(page.data.items.length, 1);
+    assert.equal(page.data.items[0].text, text);
+    assert.equal((await ok(1, "/social/snapshot")).counts.messages, 1);
+    await ok(1, "/chats/" + chat.id + "/read", "POST", { through: 1 });
+    assert.equal(
+      (await ok(0, "/social/snapshot")).friends[0].chat.peerReadThrough,
+      1,
+    );
     const bindings = [
       await emit(a, "session:claim", { takeover: false }),
       await emit(b, "session:claim", { takeover: false }),

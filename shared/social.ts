@@ -100,6 +100,26 @@ export interface FriendSuggestion extends SocialPerson {
 }
 export interface Friend extends SocialPerson {
   status: PresenceStatus;
+  chat?: ChatSummary;
+}
+export interface ChatSummary {
+  id: string;
+  lastSeq: number;
+  readThrough: number;
+  peerReadThrough: number;
+  unread: number;
+  last: { mine: boolean; preview: string; sentAt: number } | null;
+}
+export interface ChatMessage {
+  seq: number;
+  mine: boolean;
+  text: string;
+  sentAt: number;
+}
+export interface ChatPage {
+  items: ChatMessage[];
+  hasEarlier: boolean;
+  hasLater: boolean;
 }
 export interface FriendRequest {
   requestId: string;
@@ -127,7 +147,12 @@ export interface SocialSnapshot {
   sentRequests: FriendRequest[];
   receivedInvitations: RoomInvitation[];
   sentInvitations: RoomInvitation[];
-  counts: { requests: number; invitations: number; total: number };
+  counts: {
+    requests: number;
+    invitations: number;
+    messages: number;
+    total: number;
+  };
   revision: number;
   serverTime: number;
   presenceEpoch: string;
@@ -147,6 +172,7 @@ export interface SocialCapabilities {
   sessionManagement: boolean;
   friends: boolean;
   friendInvitations: boolean;
+  friendChat: boolean;
   socialSchemaVersion: 1;
   limits: Record<string, number>;
 }
