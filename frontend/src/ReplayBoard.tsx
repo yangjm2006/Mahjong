@@ -1,3 +1,4 @@
+import { TitledName } from "./TitleBadge";
 import type { GameEvent, ReplayPlayer } from "../../shared/replay";
 import { SEATS, WINDS, tileName, type Seat } from "../../shared/types";
 import { relativeSeat } from "../../shared/game-feedback";
@@ -59,7 +60,7 @@ export function ReplayBoard({
                 {windName(WINDS[relativeSeat(seat, dealer)])}
               </span>
               <span className="replay-name" title={p.displayName}>
-                {p.displayName}
+                <TitledName player={p} />
               </span>
               <small>{["视角", "下家", "对家", "上家"][relative]}</small>
               {hand.riichi !== "NONE" && (

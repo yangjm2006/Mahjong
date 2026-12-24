@@ -1,3 +1,4 @@
+import { MatchAwards } from "./Honors";
 import React, {
   useEffect,
   useLayoutEffect,
@@ -59,6 +60,7 @@ export function Game({
   onNew,
   onRematch,
   onReplay,
+  onHonors,
   sound = false,
   music = false,
   onToggleSound,
@@ -80,6 +82,7 @@ export function Game({
   onHome: () => void;
   onRematch?: () => void;
   onReplay: () => void;
+  onHonors?: () => void;
   /** Table sounds are on (the player's setting; off by default). */
   sound?: boolean;
   /** Table music is on (the player's setting; off by default). */
@@ -683,6 +686,7 @@ export function Game({
             }))}
           />
           <RatingSummary change={v.matchResult.ratingChanges?.[self]} />
+          {onHonors && <MatchAwards matchId={v.matchId} onOpen={onHonors} />}
           {(!network || resultError) && (
             <p className="account-error" role="alert">
               {network ? resultError : "连接中断，重连后可继续开桌"}

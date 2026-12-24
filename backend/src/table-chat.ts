@@ -131,6 +131,7 @@ export class TableChat {
         memberId: member.memberId,
         displayName: member.displayName,
         avatarId: member.avatarId,
+        ...(member.titleId ? { titleId: member.titleId } : {}),
       },
       sentAt: now,
       content,

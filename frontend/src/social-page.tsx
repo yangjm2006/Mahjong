@@ -1,3 +1,4 @@
+import { TitledName } from "./TitleBadge";
 import React, { useRef, useState } from "react";
 import { FriendChat, matchesFriend, presence } from "./friend-chat";
 import type { ChatDrafts } from "./chat-drafts";
@@ -237,7 +238,9 @@ export function SocialPage({
     <span className="person-line">
       <Avatar id={p.avatarId} />
       <span>
-        <strong>{p.displayName}</strong>
+        <strong>
+          <TitledName player={p} />
+        </strong>
         <small>UID {p.uid}</small>
       </span>
     </span>

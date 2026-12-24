@@ -1,3 +1,4 @@
+import { TitledName } from "./TitleBadge";
 import {
   botLevelLabel,
   type HistoryMember,
@@ -12,6 +13,7 @@ type Row = Pick<
   | "seat"
   | "rank"
   | "displayName"
+  | "titleId"
   | "avatarId"
   | "botLevel"
   | "points"
@@ -46,7 +48,7 @@ export function Standings({
             <Avatar id={p.avatarId} bot={p.botLevel} />
             <span className="rank-name" title={p.displayName}>
               {p.seat === viewer && <em>你</em>}
-              {p.displayName}
+              <TitledName player={p} />
             </span>
             <strong>{p.points.toLocaleString()}</strong>
             <small

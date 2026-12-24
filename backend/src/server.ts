@@ -1,3 +1,5 @@
+import { backfillHonors, readHonors } from "./honors.ts";
+import { HONORS, honorById, type HonorId } from "../../shared/honors.ts";
 import { TableChat, tableSendSchema } from "./table-chat.ts";
 import { SocialService } from "./social/service.ts";
 import { mountSocialRoutes } from "./social/http.ts";
@@ -109,6 +111,18 @@ await store.open();
 console.log(
   JSON.stringify({ event: "HISTORY_BACKFILL", ...(await backfill(store)) }),
 );
+console.log(
+  JSON.stringify({
+    event: "HONORS_BACKFILL",
+    credited: await backfillHonors(store),
+  }),
+);
+const titles = new Map<string, HonorId>();
+for (const { id, data } of await store.list<{ id: HonorId | null }>("title")) {
+  if (data.id && honorById(data.id)) titles.set(id, data.id);
+}
+const titleOf = (userId: string) => titles.get(userId);
+
 /** Current ratings by user. The database is authoritative; this mirrors it for views. */
 const ratingCache = new Map(
   [...(await store.ratings())].map(([id, v]) => [id, v.rating]),
@@ -463,6 +477,12 @@ async function save(g: GameState | null, r: Room | null, extra: Write[] = []) {
     }
     const summary = summarize(g);
     if (summary) writes.push({ kind: "history", id: g.matchId, data: summary });
+    if (summary?.status === "FINISHED")
+      writes.push({
+        kind: "honors",
+        id: g.matchId,
+        data: { summary, events: g.events },
+      });
     fs = SEATS.map((seat) => frameFor(g, seat));
     writes.push(
       { kind: "match", id: g.matchId, data: g },
@@ -563,6 +583,7 @@ const social = new SocialService(store, auth, {
   serialize: enqueue,
   connected: (id) => bindings.has(id),
   ratingOf,
+  titleOf,
   roomStatus: (id) => rooms.current(id)?.status,
   roomChanged: publishRoom,
   reloadRooms: async () => {
@@ -881,6 +902,7 @@ route("get", "/me", async (req, res) => {
       displayName: u.displayName,
       identityKind: u.kind,
       avatarId: await avatarFor(u.userId),
+      titleId: titleOf(u.userId),
       maskedEmail: u.maskedEmail,
       rating: ratingOf(u.userId),
       roomId: r?.roomId ?? null,
@@ -888,6 +910,53 @@ route("get", "/me", async (req, res) => {
     },
   });
 });
+route("get", "/me/honors", async (req, res) => {
+  const u = user(req);
+  const book = await store.transaction((tx) => readHonors(tx, u.userId));
+  res.set("Cache-Control", "private, no-store").json({ data: book });
+});
+route("put", "/me/title", async (req, res) =>
+  mutation(req, res, async ({ userId, kind }) => {
+    const { id } = parse(
+      z.object({ id: z.enum(HONORS.map((h) => h.id)).nullable() }).strict(),
+      req.body,
+    );
+    if (id) {
+      const { earned } = await store.transaction((tx) =>
+        readHonors(tx, userId),
+      );
+      if (!earned[id])
+        fail("TITLE_LOCKED", "达成对应成就后才能佩戴这个称号", 403);
+    }
+    if ((titleOf(userId) ?? null) === id) return { id };
+    limited("title:" + userId, 30);
+    staged!.writes.push({ kind: "title", id: userId, data: { id } });
+    staged!.effects.push(() => {
+      if (id) titles.set(userId, id);
+      else titles.delete(userId);
+      for (const socket of ns.sockets.values()) {
+        if (auth.resolveHash(socket.data.sessionHash)?.userId === userId)
+          socket.emit("title:changed", { id });
+      }
+      if (kind === "ACCOUNT") void social.notifyRelated([userId], "PROFILE");
+    });
+    // Cosmetic only. Keep ready flags, lobby generation and action deadlines.
+    const active = rooms.current(userId);
+    if (active) {
+      const room = structuredClone(active);
+      room.slots.find((m) => m?.userId === userId)!.titleId = id ?? undefined;
+      room.roomViewSeq++;
+      let game: GameState | null = null;
+      if (room.status === "PLAYING" && room.matchId) {
+        const { g, s } = await gameFor(room.matchId, userId);
+        g.players[s].titleId = id ?? undefined;
+        game = g;
+      }
+      await save(game, room);
+    }
+    return { id };
+  }),
+);
 /** Called inside a serialized mutation. Both rooms and the receipt commit together. */
 async function releaseWaitingSeat(
   active: Room | null,
@@ -934,6 +1003,7 @@ route("post", "/rooms", async (req, res) =>
         userId: u.userId,
         displayName: u.displayName,
         avatarId: await avatarFor(u.userId),
+        titleId: titleOf(u.userId),
         participantKind: "HUMAN",
         ready: false,
         connected: bindings.has(u.userId),
@@ -1000,6 +1070,7 @@ async function seatInto(u: Session, old: Room, transfer?: SeatTransfer) {
     userId: u.userId,
     displayName: u.displayName,
     avatarId: await avatarFor(u.userId),
+    titleId: titleOf(u.userId),
     participantKind: "HUMAN",
     ready: false,
     connected: bindings.has(u.userId),
@@ -1053,6 +1124,7 @@ function publicLobby(): PublicLobby {
           ? {
               displayName: m.displayName,
               avatarId: m.avatarId,
+              titleId: m.titleId,
               participantKind: m.participantKind,
               botLevel: m.botLevel,
               host: m.userId === r.hostUserId,
@@ -1242,6 +1314,7 @@ async function startMatched(group: Session[], format: MatchFormat) {
       userId,
       displayName,
       avatarId: await avatarFor(userId),
+      titleId: titleOf(userId),
       participantKind: "HUMAN",
       ready: true,
       connected: bindings.has(userId),
@@ -1481,6 +1554,7 @@ route("get", "/matches/:matchId/replay", async (req, res) => {
         seat: p.seat,
         displayName: p.displayName,
         avatarId: p.avatarId,
+        titleId: p.titleId,
         participantKind: p.participantKind,
         botLevel: p.botLevel,
         botPolicyVersion: p.botPolicyVersion ?? null,
@@ -1571,6 +1645,7 @@ route("post", "/rooms/:roomId/rematch", async (req, res) =>
         m.displayName =
           auth.profiles.get(m.userId)?.displayName ?? m.displayName;
         m.avatarId = await avatarFor(m.userId);
+        m.titleId = titleOf(m.userId);
       }
     try {
       openRematch(r);
@@ -1872,11 +1947,17 @@ ns.on("connection", (socket) => {
   on(socket, "table:send", tableSendSchema, async (p, requestId) =>
     enqueue(async () => {
       ensureBinding(socket, p.bindingId);
-      return tableChat.send(u.userId, rooms.current(u.userId), p, requestId, (userId, message) => {
-        const target = bindings.get(userId);
-        if (target && auth.resolveHash(target.sessionHash)?.userId === userId)
-          ns.sockets.get(target.socketId)?.emit("table:message", message);
-      });
+      return tableChat.send(
+        u.userId,
+        rooms.current(u.userId),
+        p,
+        requestId,
+        (userId, message) => {
+          const target = bindings.get(userId);
+          if (target && auth.resolveHash(target.sessionHash)?.userId === userId)
+            ns.sockets.get(target.socketId)?.emit("table:message", message);
+        },
+      );
     }),
   );
   on(socket, "room:watch", z.object({ roomId: id }).strict(), async (p) =>

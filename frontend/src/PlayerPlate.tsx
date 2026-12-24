@@ -1,3 +1,4 @@
+import { TitledName } from "./TitleBadge";
 import {
   AUTOPILOT_BOT_LEVEL,
   botLevelLabel,
@@ -55,14 +56,17 @@ export function PlayerPlate({
       <Avatar id={p.avatarId} bot={p.botLevel} />
       <span className="wind-badge">{windName(h.seatWind)}</span>
       <span className="player-plate-name" title={p.displayName}>
-        {p.displayName}
-        {p.participantKind === "HUMAN" && <TailBadge rating={p.rating} />}
+        <TitledName player={p} />
+        {p.participantKind === "HUMAN" && !p.titleId && (
+          <TailBadge rating={p.rating} />
+        )}
         <small>
           {self
             ? v.self.desiredControl === "AI"
               ? `你 · ${seatBotLevel(v, s)}托管`
               : "你"
             : seatStatus(v, s)}
+          {p.titleId && <TailBadge rating={p.rating} />}
         </small>
       </span>
       <strong>{p.points.toLocaleString()}</strong>

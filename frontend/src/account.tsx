@@ -1,3 +1,6 @@
+import { Honors } from "./Honors";
+import { TitledName } from "./TitleBadge";
+import type { HonorId } from "../../shared/honors";
 import { AccountTools } from "./account-tools";
 import type { SocialCapabilities } from "../../shared/social";
 import React, { useEffect, useRef, useState } from "react";
@@ -7,8 +10,8 @@ import { AuthClock } from "./auth-clock";
 import { tierName } from "../../shared/rating";
 import type { CurrentUser, AuthCapabilities } from "../../shared/types";
 export type AccountPage = "profile" | "register" | "login" | "reset" | "change";
-/** 个人信息页的分区：资料、战绩、好友。 */
-export type ProfileSection = "profile" | "history" | "friends";
+/** 个人信息页的分区：资料、战绩、成就、好友。 */
+export type ProfileSection = "profile" | "history" | "honors" | "friends";
 export function AccountPanel({
   page,
   setPage,
@@ -20,6 +23,9 @@ export function AccountPanel({
   onCancel,
   socialCapabilities,
   onProfileUpdated,
+  onWear,
+  awardMatch,
+  finishedMatch,
   section = "profile",
   onSection,
   history,
@@ -36,6 +42,9 @@ export function AccountPanel({
   friendsBadge?: number;
   hidden?: boolean;
   socialCapabilities?: Partial<SocialCapabilities>;
+  onWear: (id?: HonorId) => void;
+  awardMatch?: string;
+  finishedMatch?: string;
   onProfileUpdated?: () => Promise<void>;
   page: AccountPage;
   setPage: (p: AccountPage) => void;
@@ -236,6 +245,7 @@ export function AccountPanel({
   );
   const sections: [ProfileSection, string][] = [["profile", "资料"]];
   if (history) sections.push(["history", "战绩"]);
+  if (me) sections.push(["honors", "成就"]);
   if (friends) sections.push(["friends", "好友"]);
   const tabbed = page === "profile" && !!me && sections.length > 1,
     shown: ProfileSection =
@@ -247,6 +257,23 @@ export function AccountPanel({
     reset: "找回密码",
     change: "修改密码",
   }[page];
+  const achievements = (
+    <>
+      {me?.rating != null && (
+        <p className="account-rating">
+          等级分 <b>{me.rating}</b>，{tierName(me.rating)}
+        </p>
+      )}
+      {me && (
+        <Honors
+          key={me.userId + (finishedMatch ?? "")}
+          me={me}
+          onOpen={() => onSection?.("honors")}
+          onWear={onWear}
+        />
+      )}
+    </>
+  );
   return (
     <main
       hidden={hidden}
@@ -310,25 +337,28 @@ export function AccountPanel({
       )}
       {page === "profile" && shown === "history" ? (
         history
+      ) : page === "profile" && shown === "honors" && me ? (
+        <Honors
+          key={me.userId + (finishedMatch ?? "") + (awardMatch ?? "")}
+          me={me}
+          onWear={onWear}
+          matchId={awardMatch}
+        />
       ) : page === "profile" && shown === "friends" ? (
         friends
       ) : page === "profile" ? (
         <section className="account-card">
-          <h2>{me?.displayName ?? "尚未入座"}</h2>
-          {me?.rating != null && (
-            <p className="account-rating">
-              等级分 <b>{me.rating}</b>，{tierName(me.rating)}
-            </p>
-          )}
           {me?.identityKind === "ACCOUNT" ? (
             <>
-              <p>{me.maskedEmail}</p>
               <AccountTools
                 key={me.userId}
-                userId={me.userId}
+                me={me}
                 capabilities={socialCapabilities ?? {}}
                 onUpdated={onProfileUpdated ?? (async () => {})}
-              />
+              >
+                {achievements}
+                <p>{me.maskedEmail}</p>
+              </AccountTools>
               <button className="secondary" onClick={() => setPage("change")}>
                 修改密码
               </button>
@@ -342,8 +372,10 @@ export function AccountPanel({
             </>
           ) : (
             <>
+              <h2>{me ? <TitledName player={me} /> : "尚未入座"}</h2>
+              {achievements}
               <p>
-                你现在是游客。注册后，换台设备也能接着打，已有战绩一并保留。
+                你现在是游客。注册后，换台设备也能接着打，战绩和成就一并保留。
               </p>
               <div className="account-actions">
                 {capabilities?.registration && (

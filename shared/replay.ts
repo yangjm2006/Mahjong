@@ -49,7 +49,7 @@ export type GameEvent = {
 
 export type ReplayPlayer = Pick<
   Member,
-  "displayName" | "avatarId" | "botLevel" | "participantKind"
+  "displayName" | "avatarId" | "titleId" | "botLevel" | "participantKind"
 > & { seat: Seat };
 export interface ReplayData {
   format?: MatchFormat;

@@ -1,3 +1,4 @@
+import type { HonorId } from "./honors.ts";
 import { z } from "zod";
 import type { EmoteId } from "./emotes.ts";
 import { AVATARS, UPLOADED_AVATAR_PATTERN, type AvatarId } from "./avatars.ts";
@@ -90,6 +91,7 @@ export interface SocialProfile {
   avatars: typeof AVATARS;
 }
 export interface SocialPerson {
+  titleId?: HonorId;
   uid: number;
   displayName: string;
   avatarId: string;

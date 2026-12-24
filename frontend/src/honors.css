@@ -1,0 +1,177 @@
+/* Public nameplates use the title alone. The player's tail badge remains a rating. */
+:is(.title-badge, .honor-mark, .honor-group)[data-group="初遇"] { --enamel: #096863; --wash: #ddf5ea; }
+:is(.title-badge, .honor-mark, .honor-group)[data-group="历练"] { --enamel: #205885; --wash: #e0f1ff; }
+:is(.title-badge, .honor-mark, .honor-group)[data-group="和牌"] { --enamel: #704379; --wash: #f6e7fc; }
+:is(.title-badge, .honor-mark, .honor-group)[data-group="奇迹"] { --enamel: #874516; --wash: #ffedc6; }
+.title-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  vertical-align: middle;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--enamel) 24%, transparent);
+  background: var(--wash);
+  color: var(--enamel);
+  font: 600 var(--text-2xs)/1.28 var(--font-body);
+  letter-spacing: .03em;
+  white-space: nowrap;
+}
+.title-badge::before { content: ""; width: 5px; height: 5px; background: currentColor; transform: rotate(45deg); }
+.titled-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; vertical-align: middle; }
+.titled-name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-name:has(.titled-name) { display: flex; align-items: center; }
+.rank-name em { flex-shrink: 0; }
+:is(.player-plate, .self-info, .opponent-name, .rank-name, .seat-card) .title-badge { padding: 1px 4px; }
+:is(.player-plate, .self-info, .opponent-name, .rank-name, .seat-card) .title-badge::before { display: none; }
+.opponent-name:has(.titled-name), .player-plate-name:has(.titled-name), .rank-name:has(.titled-name) { container-type: inline-size; }
+.player-plate-name:has(.titled-name) { flex: 1 1 120px; }
+.player-plate:has(.titled-name) { width: 260px; }
+.self-info > span:has(.titled-name) { min-width: 0; max-width: 12em; }
+@container (max-width: 87px) {
+  :is(.opponent-name, .player-plate-name, .rank-name) .titled-name { display: flex; flex-direction: column; gap: 1px; align-items: flex-start; }
+  :is(.opponent-name, .player-plate-name, .rank-name) .titled-name > span:first-child { max-width: 100%; }
+}
+@container (max-width: 56px) {
+  :is(.opponent-name, .player-plate-name) .title-badge { font-size: 10px; letter-spacing: 0; padding-inline: 2px; }
+}
+.table-layout .opponent-name:has(.titled-name) { flex-basis: 56px; }
+@media (min-height: 601px) {
+  .player-plate:has(.titled-name) { gap: 4px; padding-right: 8px; }
+  .player-plate:has(.titled-name) strong { font-size: var(--text-md); }
+  .player-plate .titled-name { gap: 4px; }
+}
+.stage-3d .hud-self:has(.titled-name) { top: calc(var(--hand-top) - 2px); transform: translateY(-100%); }
+@media (orientation: landscape) and (max-height: 600px) {
+  .stage-3d:has(.titled-name) :is(.hud-left, .hud-right) { top: 32%; }
+  .player-plate-name:has(.titled-name) .tail-badge { font-size: 10px; padding-inline: 2px; }
+}
+@media (max-width: 760px) {
+  .header .title-badge::before { display: none; }
+  .header .title-badge { padding-inline: 4px; }
+  .game-app .header .title-badge { display: none; }
+  .app .profile-tabs button { flex: 1; justify-content: center; padding-inline: var(--space-2xs); }
+}
+@media (max-width: 365px) {
+  .app:not(.game-app) .header .account-entry:has(.title-badge) .profile-avatar { display: none; }
+}
+
+/* Profile collection and the post-match award strip. */
+.honor-preview, .match-awards {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+  border-radius: var(--radius-card);
+  text-align: left;
+  font-size: var(--text-sm);
+  background: var(--color-paper-2);
+  border: 1px solid var(--color-rule);
+}
+.match-awards { margin-block: var(--space-sm); background: var(--color-signal-wash); border-color: #ebd298; }
+.match-awards .award-titles { align-items: center; }
+.match-awards .award-titles small { color: var(--color-warn-ink); }
+@media (max-width: 420px) {
+  .match-awards .title-badge::before { display: none; }
+  .match-awards .title-badge { padding-inline: 4px; }
+}
+@media (max-height: 720px) {
+  .final-modal:has(.match-awards) { padding-block: 12px; max-height: 96dvh; }
+  .final-modal:has(.match-awards) :is(.modal-sub, .rating-summary) { margin-bottom: 6px; }
+  .final-modal:has(.match-awards) .rankings { margin-block: 8px; }
+  .final-modal:has(.match-awards) .rankings > div { padding-block: 5px; }
+}
+.honor-preview:hover, .match-awards:hover { border-color: var(--color-accent); }
+:is(.honor-preview,.match-awards) > span:nth-child(2) { flex: 1; min-width: 0; }
+:is(.honor-preview,.match-awards) > span:nth-child(2) > span { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+:is(.honor-preview,.match-awards) > span:last-child { color: var(--color-link); font-size: var(--text-xs); white-space: nowrap; }
+.honor-preview small { display: block; }
+.account-card:has(.honor-preview), .account-tools:has(.honor-preview) { grid-template-columns: minmax(0,1fr); }
+.honor-mark { width: 48px; flex: none; color: #ffe4a4; }
+.honors { margin-top: var(--space-lg); font-size: var(--text-sm); }
+.honor-hero {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 24px 32px;
+  border-radius: 12px;
+  background: linear-gradient(105deg,#0d3347 20%,#15546a 68%,#398091);
+  color: var(--color-felt-ink);
+}
+.honor-scene { position: absolute; bottom: 0; right: 0; height: 100%; z-index: -2; }
+.honor-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, #0d3347 4%, transparent 72%);
+}
+.honor-hero h2 { font-size: var(--text-2xl); letter-spacing: .05em; }
+.honor-hero p, .honor-total { display: flex; align-items: center; gap: var(--space-sm); margin-top: var(--space-sm); }
+.honor-hero p { font-size: var(--text-md); }
+.honor-hero p > span:not(.titled-name), .honor-total { color: var(--color-felt-ink-2); font-size: var(--text-xs); }
+.honor-total b { color: #ffe4a4; font: 600 var(--text-lg)/1 var(--font-body); }
+.honors progress { display: block; appearance: none; border: 0; height: 5px; border-radius: 5px; overflow: hidden; background: var(--track); color: var(--fill); }
+.honors progress::-webkit-progress-bar { background: var(--track); }
+.honors progress::-webkit-progress-value { background: var(--fill); border-radius: 5px; }
+.honors progress::-moz-progress-bar { background: var(--fill); }
+.honor-total progress { width: min(210px,50%); --track: #ffffff25; --fill: #ffda83; }
+.honor-intro { margin-block: var(--space-sm); color: var(--color-muted); }
+.honor-filter { display: flex; flex-wrap: wrap; gap: 4px; }
+.honor-filter button, .honor-achieved button { min-height: 36px; padding-inline: 15px; border-radius: var(--radius-control); }
+.honor-filter button { color: var(--color-ink-2); }
+.honor-filter button:hover { background: var(--color-paper-3); }
+.honor-filter [aria-pressed=true], .honor-filter [aria-pressed=true]:hover { background: var(--color-felt-deep); color: var(--color-felt-ink); }
+.honor-group { margin-top: var(--space-lg); }
+.honor-group h3 { max-width: none; display: flex; align-items: center; gap: var(--space-xs); margin-bottom: var(--space-sm); }
+.honor-group h3 span { font: 500 var(--text-xs)/1 var(--font-body); color: var(--color-muted); }
+.honor-group h3::after { content: ""; height: 1px; flex: 1; background: var(--color-rule); }
+.honor-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-sm); }
+.honor-grid article { display: flex; align-items: center; gap: var(--space-md); padding: 16px 20px; min-height: 128px; border: 1px solid var(--color-rule); border-radius: 10px; background: var(--color-surface); }
+.honor-grid .wearing { border-color: var(--enamel); background: linear-gradient(110deg, var(--wash), var(--color-surface) 75%); }
+.honor-grid .honor-mark { width: 68px; }
+.honor-grid .locked .honor-mark { color: #f6fcfe; --enamel: #8ea6b0; }
+.honor-body { flex: 1; min-width: 0; }
+.honor-name, .honor-progress, .honor-achieved { display: flex; align-items: center; gap: var(--space-xs); }
+.honor-name { flex-wrap: wrap; font-size: var(--text-md); }
+.honor-name .title-badge { font-size: var(--text-xs); }
+.honor-body p { margin-top: 4px; color: var(--color-ink-2); line-height: 1.5; font-size: var(--text-sm); }
+.honor-progress, .honor-achieved { margin-top: var(--space-xs); min-height: 30px; color: var(--color-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.honor-progress progress { min-width: 0; flex: 1; --track: var(--color-paper-3); --fill: var(--enamel); }
+.honor-achieved { justify-content: space-between; flex-wrap: wrap; }
+.honor-achieved button { color: var(--color-felt-ink); background: var(--enamel); font-size: var(--text-sm); }
+.wearing .honor-achieved button { color: var(--enamel); background: var(--wash); }
+.honor-achieved button:hover { box-shadow: inset 0 0 0 1px var(--enamel); filter: brightness(.95); }
+.honor-achieved button:disabled { opacity: .6; }
+@media (max-width: 850px) {
+  .honor-grid article { padding: 14px; gap: var(--space-sm); }
+  .honor-grid .honor-mark { width: 54px; }
+  .honor-hero::before { background: linear-gradient(90deg, #0d3347 10%, #0d3347b0 42%, transparent 82%); }
+}
+@media (max-width: 710px) {
+  .honor-grid { grid-template-columns: minmax(0,1fr); gap: var(--space-xs); }
+  .honors, .honor-group { margin-top: var(--space-md); }
+  .honor-hero { padding: 18px; }
+  .honor-hero h2 { font-size: var(--text-xl); }
+  .honor-hero p { max-width: 85%; font-size: var(--text-sm); flex-wrap: wrap; gap: var(--space-2xs); }
+  .honor-scene { height: 68%; right: -28px; }
+  .honor-hero::before { background: linear-gradient(90deg,#0d3347 10%,#0d3347ce 46%,transparent 86%); }
+  .honor-intro { font-size: var(--text-xs); }
+  .honor-total progress { width: 35%; }
+  .honor-grid article { min-height: 116px; }
+  .honor-achieved button { padding-inline: 10px; }
+}
+@media (max-width: 365px) {
+  .honor-grid article, .honor-preview, .match-awards { padding: 10px; gap: var(--space-xs); }
+  .honor-grid .honor-mark, .honor-preview .honor-mark, .match-awards .honor-mark { width: 40px; }
+  .honor-achieved { gap: 4px; }
+  .honor-filter button { padding-inline: 9px; }
+  .honor-name { font-size: var(--text-sm); }
+  .match-awards .honor-mark { display: none; }
+  .match-awards .award-titles .title-badge { padding-inline: 3px; }
+  .honor-hero p { max-width: 100%; }
+  .honor-total progress { width: 30%; }
+  .honor-achieved button { padding-inline: 7px; font-size: var(--text-xs); }
+}

@@ -1,3 +1,4 @@
+import type { HonorId } from "../../../shared/honors.ts";
 import { randomUUID, createHash } from "node:crypto";
 import { normalizeAvatar } from "./avatar-image.ts";
 import { ensureChat } from "./schema.ts";
@@ -58,6 +59,7 @@ interface Hooks {
   reloadRooms: () => Promise<void>;
   connected: (userId: string) => boolean;
   ratingOf: (userId: string) => number;
+  titleOf?: (userId: string) => HonorId | undefined;
   roomStatus: (userId: string) => Room["status"] | undefined;
   notify: (
     userId: string,
@@ -188,6 +190,10 @@ export class SocialService {
       ]))
     );
   }
+  private titleFields(userId: string): Pick<SocialPerson, "titleId"> {
+    const titleId = this.hooks.titleOf?.(userId);
+    return titleId ? { titleId } : {};
+  }
   private async person(tx: Sql, userId: string) {
     const p = await tx.one(
       "SELECT p.uid,p.avatar_id,u.display_name FROM social_profiles p JOIN auth_users u ON u.user_id=p.user_id WHERE p.user_id=?",
@@ -198,6 +204,7 @@ export class SocialService {
       uid: Number(p.uid),
       displayName: p.display_name,
       avatarId: p.avatar_id,
+      ...this.titleFields(userId),
     };
   }
   private async target(
@@ -1199,6 +1206,7 @@ export class SocialService {
               userId: s.userId,
               displayName: p.displayName,
               avatarId: p.avatarId,
+              titleId: p.titleId,
               participantKind: "HUMAN",
               ready: false,
               connected: this.hooks.connected(s.userId),
@@ -1248,6 +1256,7 @@ export class SocialService {
         uid: Number(row.uid),
         displayName: row.display_name,
         avatarId: row.avatar_id,
+        ...this.titleFields(row.user_id),
       });
     return people;
   }
@@ -1478,7 +1487,7 @@ export class SocialService {
         if (++cleaned >= 100) break;
       }
   }
-  async notifyRelated(users: Iterable<string>) {
+  async notifyRelated(users: Iterable<string>, category = "PRESENCE") {
     const targets = new Set<string>();
     for (const id of new Set(users)) {
       targets.add(id);
@@ -1494,7 +1503,7 @@ export class SocialService {
         });
       } catch {}
     }
-    await this.publish(targets, "PRESENCE");
+    await this.publish(targets, category);
   }
   roomPresenceChanged(previous: Room | undefined, room: Room) {
     const participants = (r?: Room) =>

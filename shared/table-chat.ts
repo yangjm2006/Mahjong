@@ -1,3 +1,4 @@
+import type { HonorId } from "./honors.ts";
 import { chatText } from "./chat.ts";
 import type { EmoteId } from "./emotes.ts";
 export { EMOTES as TABLE_EMOTES, type EmoteId } from "./emotes.ts";
@@ -38,7 +39,12 @@ export interface TableMessage {
   id: string;
   roomId: string;
   lobbyGeneration: number;
-  sender: { memberId: string; displayName: string; avatarId?: string };
+  sender: {
+    memberId: string;
+    displayName: string;
+    avatarId?: string;
+    titleId?: HonorId;
+  };
   sentAt: number;
   content: TableContent;
 }

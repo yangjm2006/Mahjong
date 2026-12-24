@@ -72,6 +72,7 @@ export function summarize(g: GameState): HistorySummary | null {
     userId: p.userId,
     displayName: p.displayName,
     ...(p.avatarId ? { avatarId: p.avatarId } : {}),
+    ...(p.titleId ? { titleId: p.titleId } : {}),
     participantKind: p.participantKind,
     botLevel:
       p.participantKind === "BOT"

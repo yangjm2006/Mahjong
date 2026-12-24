@@ -286,6 +286,42 @@ async function checkFriends() {
     await a.tab
       .locator('.account-entry img[src="/avatars/crane.svg"]')
       .waitFor();
+    await a.tab.locator(".honor-preview").click();
+    await a.click("已获得");
+    assert.equal(await a.tab.locator(".honor-grid article").count(), 1);
+    await a.click("佩戴点灯人");
+    await a.tab
+      .locator(".account-entry .title-badge")
+      .getByText("点灯人")
+      .waitFor();
+    await a.click("全部");
+    for (const [width, height] of [
+      [320, 640],
+      [1280, 900],
+      [390, 844],
+    ]) {
+      await a.tab.setViewportSize({ width, height });
+      await a.tab.evaluate(() => window.scrollTo(0, 0));
+      assert(
+        await a.tab.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      );
+      await a.tab.screenshot({
+        path: join(reportDir, "honors-" + width + ".png"),
+        animations: "disabled",
+      });
+    }
+    await a.click("摘下点灯人");
+    await a.tab
+      .locator(".account-entry .title-badge")
+      .waitFor({ state: "hidden" });
+    await a.click("佩戴点灯人");
+    await a.tab.locator(".honor-grid .wearing").waitFor();
+    await a.click("资料");
+    await a.tab.locator(".account-card h2 .title-badge").waitFor();
+    await a.tab.screenshot({ path: join(reportDir, "honor-profile.png") });
+    checked("账号成就筛选、佩戴和摘下称号，个人资料同步展示");
     await a.tab.locator(".profile-tabs").getByText("好友").click();
     await a.click("分享好友链接");
     const link = await a.tab.locator(".my-uid input[readonly]").inputValue();
@@ -331,6 +367,10 @@ async function checkFriends() {
     await filter.fill(String(accounts.uids[0]));
     await b.click("在线 1");
     await b.click("私聊");
+    await b.tab
+      .locator(".chat-head .title-badge")
+      .filter({ hasText: "点灯人" })
+      .waitFor();
     const inputA = a.tab.getByLabel("私聊消息");
     const inputB = b.tab.getByLabel("私聊消息");
     const hello = "晚上一起打个东风战吗？🀄";
@@ -608,6 +648,10 @@ async function checkFriends() {
       await user.tab.locator(".seat-card.occupied").nth(1).waitFor();
       assert.equal(await user.tab.locator(".seat-card.occupied").count(), 2);
       assert.equal(await user.tab.locator(".seat-card .tail-badge").count(), 2);
+      await user.tab
+        .locator(".seat-card .title-badge")
+        .filter({ hasText: "点灯人" })
+        .waitFor();
       assert(
         await user.tab.evaluate(
           () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -652,6 +696,8 @@ async function checkFriends() {
     await a.click("表情");
     await a.click("发送表情：好运");
     await b.tab.locator(".tc-log svg[aria-label=好运]").waitFor();
+    await b.tab.locator(".tc-log .title-badge").first().waitFor();
+    checked("好友私聊、同桌座位及牌桌消息都能看到对方佩戴的称号");
     for (const [width, height] of [
       [320, 640],
       [390, 844],
@@ -940,10 +986,22 @@ try {
   checked("牌局中重启服务，恢复原座与牌桌操作");
   await click("交给假想妖托管");
   await page.locator(".rankings").waitFor({ timeout: 90000 });
+  await page.locator(".match-awards").filter({ hasText: "东风客" }).waitFor();
   await snapshot("final", 320, 640);
   await snapshot("final", 390, 844);
   await snapshot("final", 1366, 840);
   checked("真实牌局托管至终局，长昵称结算与窄屏布局");
+  await page.locator(".match-awards").click();
+  await page
+    .locator('.honor-filter [aria-pressed="true"]')
+    .filter({ hasText: "本场新获" })
+    .waitFor();
+  assert.equal(await page.locator(".honor-grid .locked").count(), 0);
+  await click("佩戴东风客");
+  await wait(".honor-grid .wearing");
+  await click("返回");
+  await wait(".rankings");
+  checked("游客首场自动获得东风客，从终局佩戴再返回结算");
   await page.route(
     "**/rematch",
     (route: any) =>
@@ -1035,6 +1093,10 @@ try {
   );
   await click("返回结算");
   await click("返回首页");
+  await page
+    .locator(".account-entry .title-badge")
+    .filter({ hasText: "东风客" })
+    .waitFor();
   await click("个人信息");
   await click("战绩");
   await page

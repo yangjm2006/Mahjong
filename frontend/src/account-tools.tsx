@@ -1,3 +1,5 @@
+import { TitledName } from "./TitleBadge";
+import type { CurrentUser } from "../../shared/types";
 import { useEffect, useRef, useState } from "react";
 import { api, createMutationClient } from "./api";
 import { Avatar } from "./Avatar";
@@ -12,11 +14,13 @@ import {
 import type { SocialProfile, SocialCapabilities } from "../../shared/social";
 const DAY = 86_400_000;
 export function AccountTools({
-  userId,
+  me,
+  children,
   capabilities,
   onUpdated,
 }: {
-  userId: string;
+  me: CurrentUser;
+  children: React.ReactNode;
   capabilities: Partial<SocialCapabilities>;
   onUpdated: () => Promise<void>;
 }) {
@@ -42,7 +46,7 @@ export function AccountTools({
       live.current = false;
       loading.current?.abort();
     };
-  }, [userId]);
+  }, [me.userId]);
   /** `reset` drops unsaved edits; an avatar upload keeps a half-typed name. */
   async function load(reset = true) {
     loading.current?.abort();
@@ -121,35 +125,45 @@ export function AccountTools({
         </p>
       )}
       {message && <p role="status">{message}</p>}
+      <div className="profile-head">
+        <Avatar
+          id={editing ? avatar : (profile?.avatarId ?? me.avatarId)}
+          label={editing ? "头像预览" : "我的头像"}
+        />
+        <div>
+          <h2>
+            <TitledName
+              player={{
+                displayName: profile?.displayName ?? me.displayName,
+                titleId: me.titleId,
+              }}
+            />
+          </h2>
+          {profile && (
+            <p>
+              UID <code>{profile.uid}</code>{" "}
+              <button
+                className="text-button"
+                onClick={() =>
+                  run(async () => {
+                    const result = await shareText(String(profile.uid));
+                    setMessage(
+                      result === "copied"
+                        ? "UID 已复制，发给朋友就能加你"
+                        : "请选中下方的 UID 手动复制",
+                    );
+                  })
+                }
+              >
+                复制
+              </button>
+            </p>
+          )}
+        </div>
+      </div>
+      {children}
       {profile && (
         <>
-          <div className="profile-head">
-            <Avatar
-              id={editing ? avatar : profile.avatarId}
-              label={editing ? "头像预览" : "我的头像"}
-            />
-            <div>
-              <strong>{profile.displayName}</strong>
-              <p>
-                UID <code>{profile.uid}</code>{" "}
-                <button
-                  className="text-button"
-                  onClick={() =>
-                    run(async () => {
-                      const result = await shareText(String(profile.uid));
-                      setMessage(
-                        result === "copied"
-                          ? "UID 已复制，发给朋友就能加你"
-                          : "请选中下方的 UID 手动复制",
-                      );
-                    })
-                  }
-                >
-                  复制
-                </button>
-              </p>
-            </div>
-          </div>
           <div className="social-actions">
             {capabilities.profileEditing && !editing && (
               <button className="secondary" onClick={openEditor}>

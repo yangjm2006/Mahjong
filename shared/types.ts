@@ -1,3 +1,4 @@
+import type { HonorId } from "./honors.ts";
 import type { RatingChange } from "./rating.ts";
 export type { RatingChange } from "./rating.ts";
 export type MatchFormat = "EAST_ONLY" | "HANCHAN";
@@ -86,6 +87,7 @@ export interface Member {
   userId: string | null;
   displayName: string;
   avatarId?: string;
+  titleId?: HonorId;
   participantKind: "HUMAN" | "BOT";
   ready: boolean;
   connected: boolean;
@@ -98,6 +100,7 @@ export type RoomVisibility = "PRIVATE" | "PUBLIC";
 export interface PublicRoomSeat {
   displayName: string;
   avatarId?: string;
+  titleId?: HonorId;
   participantKind: "HUMAN" | "BOT";
   botLevel: BotLevel | null;
   host: boolean;
@@ -159,6 +162,7 @@ export interface PublicPlayer {
   seat: Seat;
   displayName: string;
   avatarId?: string;
+  titleId?: HonorId;
   participantKind: "HUMAN" | "BOT";
   connected: boolean;
   effectiveControl: "HUMAN" | "AI";
@@ -369,6 +373,7 @@ export interface HistoryMember {
   userId: string | null;
   displayName: string;
   avatarId?: string;
+  titleId?: HonorId;
   participantKind: "HUMAN" | "BOT";
   botLevel: BotLevel | null;
   botPolicyVersion: string | null;
@@ -451,6 +456,7 @@ export interface CurrentUser {
   userId: string;
   displayName: string;
   avatarId?: string;
+  titleId?: HonorId;
   roomId: string | null;
   matchId: string | null;
   identityKind: "GUEST" | "ACCOUNT";

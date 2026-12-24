@@ -213,6 +213,27 @@ test(
       (await fetch(origin + "/api/v2/avatars/upload_invalid")).status,
       404,
     );
+    const starter = await api(0, "/me/honors");
+    assert.match(starter.private!, /no-store/);
+    assert.deepEqual(Object.keys(starter.data.earned), ["lantern"]);
+    assert.equal((await api(6, "/me/honors")).status, 401);
+    assert.equal((await api(0, "/me/title", "PUT", { id: "fox" })).status, 403);
+    assert.equal(
+      (await api(0, "/me/title", "PUT", { id: "custom" })).status,
+      400,
+    );
+    assert.equal(
+      (
+        await api(0, "/me/title", "PUT", {
+          id: "lantern",
+          userId: f.users[1].id,
+        })
+      ).status,
+      400,
+    );
+    assert.equal((await ok(0, "/me")).titleId, undefined);
+    await ok(0, "/me/title", "PUT", { id: "lantern" });
+    assert.equal((await ok(0, "/me")).titleId, "lantern");
     const a = await connect(0),
       b = await connect(1);
     let notifications = 0;
@@ -290,6 +311,8 @@ test(
     });
     assert.equal(room.slots[0].displayName, "甲的更新昵称");
     assert.equal(room.slots[0].avatarId, "crane");
+    assert.equal(room.slots[0].titleId, "lantern");
+    await ok(1, "/me/title", "PUT", { id: "lantern" });
     const invitation = await ok(0, "/room-invitations", "POST", {
       recipientUid: profiles[1].uid,
       roomId: room.roomId,
@@ -298,6 +321,8 @@ test(
     });
     const snap = await ok(1, "/social/snapshot");
     assert.equal(snap.counts.invitations, 1);
+    assert.equal(snap.friends[0].titleId, "lantern");
+    assert(!("earned" in snap.friends[0]));
     assert(!JSON.stringify(snap).includes(room.inviteCode));
     assert(!JSON.stringify(snap).includes(room.roomId));
     await ok(
@@ -308,6 +333,14 @@ test(
     );
     room = await ok(0, "/rooms/" + room.roomId);
     assert.equal(room.slots.filter(Boolean).length, 2);
+    assert.equal(
+      room.slots.filter((m: any) => m?.titleId === "lantern").length,
+      2,
+    );
+    await ok(1, "/me/title", "PUT", { id: null });
+    const changed = await ok(0, "/rooms/" + room.roomId);
+    assert.equal(changed.roomVersion, room.roomVersion);
+    assert.equal(changed.slots.filter((m: any) => m?.titleId).length, 1);
     assert.equal(
       room.slots.find((m: any) => m?.userId === f.users[1].id).rating,
       (await ok(1, "/me")).rating,
@@ -350,6 +383,7 @@ test(
       "POST",
       { expectedRoomVersion: room.roomVersion, lobbyGeneration: 1 },
     );
+    await ok(1, "/me/title", "PUT", { id: "lantern" });
     const frames: (Frame | null)[] = [null, null];
     const submitted = new Set<string>();
     for (const [i, socket] of [a, b].entries()) {
@@ -389,12 +423,25 @@ test(
       frames[0]!.state.matchResult!.finalPoints.reduce((a, b) => a + b, 0),
       100000,
     );
+    for (const i of [0, 1]) {
+      assert.equal(
+        frames[i]!.state.players.filter((p) => p.titleId === "lantern").length,
+        2,
+      );
+      const book = await ok(i, "/me/honors");
+      assert.equal(book.progress.matches, 1);
+      assert.equal(book.earned.east.matchId, matchId);
+    }
+    assert.equal((await ok(2, "/me/honors")).earned.east, undefined);
+    await ok(1, "/me/title", "PUT", { id: "east" });
+    assert.equal((await ok(0, "/social/snapshot")).friends[0].titleId, "east");
     const replay = await ok(0, "/matches/" + matchId + "/replay");
     const frozenA = replay.players.find(
       (p: any) => p.displayName === "甲的更新昵称",
     );
     assert(frozenA, "随机分座后仍保留账号A的开场资料");
     assert.equal(frozenA.avatarId, "crane");
+    assert.equal(frozenA.titleId, "lantern");
     const frozenB = replay.players.find(
       (p: any) => p.avatarId === uploadedAvatar,
     );

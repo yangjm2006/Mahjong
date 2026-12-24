@@ -1185,6 +1185,7 @@ export function project(g: GameState, s: Seat): MatchView {
         seat: t,
         displayName: x.displayName,
         ...(x.avatarId ? { avatarId: x.avatarId } : {}),
+        ...(x.titleId ? { titleId: x.titleId } : {}),
         participantKind: x.participantKind,
         connected: x.connected,
         effectiveControl:

@@ -1,3 +1,4 @@
+import { TitledName } from "./TitleBadge";
 import { useEffect, useState } from "react";
 import {
   BOT_LEVELS,
@@ -190,7 +191,9 @@ export function WaitingRoom({
                     </svg>
                   )}
                 </div>
-                <h2 title={m?.displayName}>{m?.displayName ?? "虚位以待"}</h2>
+                <h2 title={m?.displayName}>
+                  {m ? <TitledName player={m} /> : "虚位以待"}
+                </h2>
                 <p className="seat-sub">
                   {!m ? (
                     isPublic ? (

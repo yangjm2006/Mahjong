@@ -1,3 +1,5 @@
+import { TitleBadge } from "./TitleBadge";
+import type { HonorId } from "../../shared/honors";
 import { readLocalPreference, writeLocalPreference } from "./table-preferences";
 import { createTableSession } from "./table-chat-session";
 import type { TableMessage } from "../../shared/table-chat";
@@ -31,6 +33,7 @@ import {
 } from "../../shared/types";
 import "./style.css";
 import "./waiting-room.css";
+import "./honors.css";
 import { api, createMutationClient } from "./api";
 import { createReplayBookmarks } from "./replay-bookmarks";
 import type { AccountPage, ProfileSection } from "./account";
@@ -187,6 +190,7 @@ function App() {
       friendChat?: boolean;
       friendInvitations?: boolean;
     } | null>(null),
+    [awardMatch, setAwardMatch] = useState<string>(),
     [accountPage, setAccountPage] = useState<AccountPage>("profile"),
     [profileSection, setProfileSection] = useState<ProfileSection | "messages">(
       "profile",
@@ -606,6 +610,10 @@ function App() {
     s.on("table:message", (message: TableMessage) => {
       if (valid() && binding.current) chatRef.current?.receive(message);
     });
+    s.on("title:changed", ({ id }: { id: HonorId | null }) => {
+      if (valid())
+        setMe((old) => (old ? { ...old, titleId: id ?? undefined } : old));
+    });
     s.on("social:changed", () => {
       if (valid()) void socialRefresh.current();
     });
@@ -1020,7 +1028,9 @@ function App() {
   function openAccount(
     page: AccountPage = "profile",
     section: ProfileSection | "messages" = "profile",
+    matchId?: string,
   ) {
+    setAwardMatch(matchId);
     setAccountPage(page);
     setProfileSection(section);
     setScreen("account");
@@ -1135,6 +1145,7 @@ function App() {
             <span className={me ? "identity-name" : "sign-in-label"}>
               {me?.displayName ?? "登录"}
             </span>
+            <TitleBadge id={me?.titleId} />
             {me?.identityKind === "GUEST" && (
               <span className="identity-kind">游客</span>
             )}
@@ -1333,6 +1344,7 @@ function App() {
             onNew={newRoom}
             onRematch={room?.hostUserId === me?.userId ? rematch : undefined}
             onReplay={() => openReplay(view.matchId)}
+            onHonors={() => openAccount("profile", "honors", view.matchId)}
             sound={sound}
             music={music}
             onToggleSound={toggleSound}
@@ -1361,7 +1373,14 @@ function App() {
                 section={
                   profileSection === "messages" ? "friends" : profileSection
                 }
-                onSection={setProfileSection}
+                awardMatch={awardMatch}
+                finishedMatch={
+                  view?.status === "FINISHED" ? view.matchId : undefined
+                }
+                onSection={(section) => {
+                  setAwardMatch(undefined);
+                  setProfileSection(section);
+                }}
                 friendsBadge={friendsPending}
                 history={
                   me && !authPaused ? (
@@ -1413,6 +1432,13 @@ function App() {
                   ) : null
                 }
                 socialCapabilities={capabilities ?? {}}
+                onWear={(titleId) =>
+                  setMe((old) =>
+                    old && old.userId === me?.userId
+                      ? { ...old, titleId }
+                      : old,
+                  )
+                }
                 onProfileUpdated={async () => {
                   const generation = identityGeneration.current;
                   const updated = await api<Me>("/me");

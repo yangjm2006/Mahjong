@@ -1,3 +1,4 @@
+import { TitledName } from "./TitleBadge";
 import {
   Fragment,
   useEffect,
@@ -189,7 +190,9 @@ export function FriendChat({
                     <Portrait friend={friend} />
                     <span className="chat-summary">
                       <span>
-                        <strong>{friend.displayName}</strong>
+                        <strong>
+                          <TitledName player={friend} />
+                        </strong>
                         {last && <time>{time(last.sentAt)}</time>}
                       </span>
                       <span>
@@ -343,7 +346,9 @@ function Thread({
         </button>
         <Portrait friend={friend} />
         <div>
-          <strong>{friend.displayName}</strong>
+          <strong>
+            <TitledName player={friend} />
+          </strong>
           <small>
             {presence[friend.status]} · UID {friend.uid}
           </small>

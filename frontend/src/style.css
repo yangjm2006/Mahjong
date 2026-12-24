@@ -863,9 +863,10 @@ dialog.modal::backdrop, .leave-dialog::backdrop { background: var(--color-scrim)
 .devices form { display: grid; justify-items: start; gap: var(--space-sm); width: 100%; }
 .social-confirm { display: grid; justify-items: start; grid-template-columns: auto auto 1fr; gap: var(--space-sm); margin-top: var(--space-lg); padding: var(--space-md); border-radius: var(--radius-card); background: var(--color-warn-wash); color: var(--color-warn-ink); font-size: var(--text-sm); }
 .social-confirm p { grid-column: 1 / -1; }
-.profile-head { display: flex; align-items: center; gap: var(--space-md); min-width: 0; }
+.profile-head { display: flex; align-items: center; gap: var(--space-md); min-width: 0; max-width: 100%; }
 .profile-head .profile-avatar { width: 64px; height: 64px; border-radius: var(--radius-card); }
-.profile-head strong { display: block; font-size: var(--text-lg); overflow-wrap: anywhere; }
+.profile-head > div { min-width: 0; }
+.profile-head h2 { font-size: var(--text-xl); overflow-wrap: anywhere; }
 .profile-head p { margin-top: var(--space-2xs); font-size: var(--text-sm); color: var(--color-ink-2); }
 .profile-editor .muted, .avatar-upload .muted { font-size: var(--text-xs); line-height: 1.7; color: var(--color-muted); }
 .profile-editor .actions, .avatar-upload .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }

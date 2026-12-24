@@ -1,3 +1,4 @@
+import { HONOR_SCHEMA, settleHonors, type HonorSettlement } from "./honors.ts";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, chmodSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -119,6 +120,7 @@ export class Store {
         " NOT NULL,PRIMARY KEY(user_id,match_id))",
       "CREATE TABLE IF NOT EXISTS migration_issues (match_id TEXT PRIMARY KEY,reason TEXT NOT NULL)",
       ...RATING_SCHEMA,
+      ...HONOR_SCHEMA,
     ];
     for (const sql of statements) {
       if (this.pool) await this.pool.query(sql);
@@ -341,6 +343,10 @@ export class Store {
             await settleRating(new Sql(c, null), w.data as RatingSettlement);
             continue;
           }
+          if (w.kind === "honors") {
+            await settleHonors(new Sql(c, null), w.data as HonorSettlement);
+            continue;
+          }
           await c.query(
             "INSERT INTO documents(kind,id,payload) VALUES($1,$2,$3::jsonb) ON CONFLICT(kind,id) DO UPDATE SET payload=EXCLUDED.payload,updated_at=now()",
             [w.kind, w.id, JSON.stringify(w.data)],
@@ -377,6 +383,13 @@ export class Store {
             await settleRating(
               new Sql(null, this.sqlite),
               w.data as RatingSettlement,
+            );
+            continue;
+          }
+          if (w.kind === "honors") {
+            await settleHonors(
+              new Sql(null, this.sqlite),
+              w.data as HonorSettlement,
             );
             continue;
           }

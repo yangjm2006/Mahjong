@@ -1,3 +1,4 @@
+import { TitledName } from "./TitleBadge";
 import {
   useEffect,
   useLayoutEffect,
@@ -244,7 +245,7 @@ export function TableChat({
       {!open && !quiet && last && bubble === last.id && (
         <div className="table-chat-pop" key={last.id} role="status">
           <Avatar id={last.sender.avatarId} label="" />
-          <strong>{mine ? "我" : last.sender.displayName}</strong>
+          <strong>{mine ? "我" : <TitledName player={last.sender} />}</strong>
           <Content value={last.content} />
         </div>
       )}
@@ -318,7 +319,7 @@ export function TableChat({
                     <Avatar id={m.sender.avatarId} label="" />
                     <div>
                       <small>
-                        {mine ? "我" : m.sender.displayName}{" "}
+                        {mine ? "我" : <TitledName player={m.sender} />}{" "}
                         <time>{time.format(m.sentAt)}</time>
                       </small>
                       <div className={"tc-message " + m.content.kind}>

@@ -1,3 +1,4 @@
+import { TitledName } from "./TitleBadge";
 import { useEffect, useState } from "react";
 import {
   botLevelLabel,
@@ -131,7 +132,9 @@ export function PublicTables({
             return (
               <li key={r.roomId} className="public-room">
                 <div className="public-room-title">
-                  <strong>{host?.displayName ?? "牌友"} 的牌桌</strong>
+                  <strong>
+                    {host ? <TitledName player={host} /> : "牌友"} 的牌桌
+                  </strong>
                   <span>{formatName(r.format)}</span>
                 </div>
                 <div className="public-seats" aria-label={`${humans} 人已入座`}>

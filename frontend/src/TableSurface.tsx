@@ -1,3 +1,4 @@
+import { TitledName } from "./TitleBadge";
 import { Avatar } from "./Avatar";
 import { memo, type CSSProperties } from "react";
 import { type MatchView, type Seat, tileName } from "../../shared/types";
@@ -39,7 +40,7 @@ export const TableSurface = memo(function TableSurface({
           <Avatar id={p.avatarId} bot={p.botLevel} />
           <span className="wind-badge">{wind(h.seatWind)}</span>
           <span className="opponent-name" title={p.displayName}>
-            {p.displayName}
+            <TitledName player={p} />
             <small>{seatStatus(v, s)}</small>
           </span>
           <strong>{p.points.toLocaleString()}</strong>
@@ -120,7 +121,7 @@ export const TableSurface = memo(function TableSurface({
         <Avatar id={v.players[self].avatarId} bot={v.players[self].botLevel} />
         <span className="wind-badge">{wind(own.seatWind)}</span>
         <span>
-          {v.players[self].displayName}
+          <TitledName player={v.players[self]} />
           <small>你{own.riichi !== "NONE" ? "，已立直" : ""}</small>
         </span>
         <strong>{v.players[self].points.toLocaleString()}</strong>
