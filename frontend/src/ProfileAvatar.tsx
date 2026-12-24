@@ -19,11 +19,13 @@ export const ProfileClock = createContext<{
 } | null>(null);
 
 function ProfileDialog({
+  target,
   path,
   name,
   close,
 }: {
   path: string;
+  target: ProfileTarget;
   name: string;
   close: () => void;
 }) {
@@ -78,7 +80,7 @@ function ProfileDialog({
           </svg>
         </button>
       </div>
-      <PlayerPage path={path} />
+      <PlayerPage path={path} target={target} close={close} />
     </dialog>,
     document.body,
   );
@@ -96,16 +98,26 @@ export function ProfileAvatar({
     "/players/profile?" +
     new URLSearchParams(Object.entries(target).map(([k, v]) => [k, String(v)]));
   // A different seat or identity must not inherit an open dialog.
-  return <AvatarTrigger key={path} player={player} path={path} label={label} />;
+  return (
+    <AvatarTrigger
+      target={target}
+      key={path}
+      player={player}
+      path={path}
+      label={label}
+    />
+  );
 }
 
 function AvatarTrigger({
+  target,
   player,
   path,
   label,
 }: {
   player: { avatarId?: string; displayName: string };
   path: string;
+  target: ProfileTarget;
   label: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -123,6 +135,7 @@ function AvatarTrigger({
       </button>
       {open && (
         <ProfileDialog
+          target={target}
           path={path}
           name={player.displayName}
           close={() => setOpen(false)}

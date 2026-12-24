@@ -996,7 +996,19 @@ test("Player profiles respect friendship, both directions of blocks and guest se
   const unavailable = code("PROFILE_UNAVAILABLE");
   await assert.rejects(view(0, 1, true), unavailable);
   assert.equal((await view(0, 1)).uid, undefined);
+  assert.deepEqual((await view(0, 1)).contact, { relationship: "NONE" });
   await f.friend(0, 1);
+  const chat = (await f.social.snapshot(f.ctx(0))).friends[0].chat!;
+  assert.deepEqual((await view(0, 1, true)).contact, {
+    relationship: "FRIEND",
+    chatId: chat.id,
+  });
+  f.social.env.FRIEND_CHAT_ENABLED = "false";
+  assert.deepEqual((await view(0, 1)).contact, { relationship: "FRIEND" });
+  f.social.env.FRIENDS_ENABLED = "false";
+  assert.equal((await view(0, 1)).contact, undefined);
+  delete f.social.env.FRIENDS_ENABLED;
+  delete f.social.env.FRIEND_CHAT_ENABLED;
   assert.equal((await view(0, 1, true)).uid, f.uids[1]);
   await f.social.block(f.ctx(1), f.uids[0]);
   await assert.rejects(view(0, 1, true), unavailable);
@@ -1013,6 +1025,7 @@ test("Player profiles respect friendship, both directions of blocks and guest se
     f.social.playerProfile(tx, guest, { seat: f.member(0) }),
   );
   assert.equal(other.displayName, "用户0");
+  assert.equal(other.contact, undefined);
   await assert.rejects(
     f.store.transaction((tx) =>
       f.social.playerProfile(tx, guest, { uid: f.uids[0] }),
@@ -1029,6 +1042,7 @@ test("Player profiles respect friendship, both directions of blocks and guest se
   assert.equal(visitor.displayName, "一位访客");
   assert.deepEqual(visitor.earned, []);
   assert.equal(visitor.uid, undefined);
+  assert.equal(visitor.contact, undefined);
 });
 test("Shared record totals include all completed games but disclose only the last six anonymous results", async (t) => {
   const f = await fixture();

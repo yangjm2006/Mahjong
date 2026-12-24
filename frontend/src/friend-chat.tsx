@@ -267,14 +267,18 @@ export function FriendChat({
   );
 }
 
-function Thread({
+export function Thread({
   friend,
   select,
   drafts,
   refresh,
   invite,
   myAvatar,
-}: Omit<InboxProps, "friends" | "selected"> & { friend: Contact }) {
+  inProfile = false,
+}: Omit<InboxProps, "friends" | "selected"> & {
+  friend: Contact;
+  inProfile?: boolean;
+}) {
   const { chat } = friend;
   const view = useChat(chat, refresh);
   const lastMine = view.items?.findLast((m) => m.mine)?.seq;
@@ -338,7 +342,7 @@ function Thread({
       <div className="chat-head">
         <button
           className="chat-back"
-          aria-label="返回会话列表"
+          aria-label={inProfile ? "返回玩家主页" : "返回会话列表"}
           onClick={() => select("")}
         >
           <svg
@@ -355,13 +359,15 @@ function Thread({
             <path d="m13 4-6 6 6 6" />
           </svg>
         </button>
-        <Portrait friend={friend} interactive />
+        <Portrait friend={friend} interactive={!inProfile} />
         <div>
           <strong>
             <TitledName player={friend} />
           </strong>
           <small>
-            {presence[friend.status]} · UID {friend.uid}
+            {inProfile
+              ? "好友私聊 · " + presence[friend.status]
+              : presence[friend.status] + " · UID " + friend.uid}
           </small>
         </div>
         {invite(friend)}
@@ -422,8 +428,8 @@ function Thread({
                   className={"chat-line" + (m.mine ? " mine" : "")}
                   aria-label={m.mine ? "我" : friend.displayName}
                 >
-                  {m.mine ? (
-                    <Avatar id={myAvatar} label="" />
+                  {m.mine || inProfile ? (
+                    <Avatar id={m.mine ? myAvatar : friend.avatarId} label="" />
                   ) : (
                     <ProfileAvatar
                       player={friend}

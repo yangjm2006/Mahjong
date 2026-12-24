@@ -181,7 +181,7 @@ async function checkFriends() {
       hasTouch: touch,
       viewport: { width: 390, height: 844 },
     });
-    // Both cookies belong to synthetic accounts in this script's own test DB.
+    // Cookies belong to synthetic accounts in this script's own test DB.
     await profile.addCookies([
       {
         name: "mj_session",
@@ -206,6 +206,81 @@ async function checkFriends() {
         .click();
     const code = () => tab.locator(".room-invite strong").innerText();
     return { tab, click, pending, code, close: () => profile.close() };
+  }
+  // These two strangers only know the room code. Keep both profiles open
+  // while the relationship changes to exercise the live updates.
+  const host = await client(2),
+    peer = await client(3);
+  try {
+    await Promise.all([host.tab.goto(origin), peer.tab.goto(origin)]);
+    await host.click("点灯开桌");
+    await peer.tab.getByLabel("房间邀请码").fill(await host.code());
+    await peer.click("入座");
+    for (const observer of [host, peer]) {
+      await observer.tab.locator(".seat-card .profile-trigger").click();
+      await observer.tab
+        .locator(".player-contact")
+        .filter({ hasText: "添加好友" })
+        .waitFor();
+      assert.equal(
+        await observer.tab.locator(".player-banner").getByText(/UID/).count(),
+        0,
+      );
+    }
+    await host.tab.screenshot({ path: join(reportDir, "profile-add.png") });
+    await host.click("添加好友");
+    await host.tab
+      .locator(".player-contact:disabled")
+      .filter({ hasText: "已申请" })
+      .waitFor();
+    await peer.click("同意申请");
+    for (const observer of [host, peer]) await observer.click("私聊");
+    const text = "很高兴和你同桌！";
+    await host.tab.getByLabel("私聊消息").fill(text);
+    await host.click("发送");
+    await peer.tab
+      .locator(".profile-thread .chat-bubble")
+      .getByText(text, { exact: true })
+      .waitFor();
+    await peer.tab.locator(".profile-thread .chat-emote-toggle").click();
+    await peer.click("发送表情：招手");
+    await host.tab
+      .locator(".profile-thread .chat-emote svg[aria-label=招手]")
+      .waitFor();
+    await host.tab.screenshot({ path: join(reportDir, "profile-chat.png") });
+    for (const [width, height] of [
+      [320, 640],
+      [667, 375],
+      [1024, 768],
+    ]) {
+      await host.tab.setViewportSize({ width, height });
+      await host.click("小狐狸表情");
+      const thread = host.tab.locator(".profile-thread");
+      await thread.locator(".chat-emote-picker").waitFor();
+      assert(
+        await thread.evaluate(
+          (el: HTMLElement) =>
+            el.scrollHeight <= el.clientHeight + 1 &&
+            el.scrollWidth <= el.clientWidth + 1,
+        ),
+      );
+      assert((await host.tab.locator(".player-bar").boundingBox())!.y >= 0);
+      await host.click("小狐狸表情");
+    }
+    await host.tab.setViewportSize({ width: 390, height: 844 });
+    await host.click("返回玩家主页");
+    await host.tab
+      .locator(".player-contact")
+      .filter({ hasText: "私聊" })
+      .waitFor();
+    await host.tab.screenshot({ path: join(reportDir, "profile-friend.png") });
+    await host.click("关闭玩家主页");
+    assert.equal(await host.code(), await peer.code());
+    checked(
+      "非好友同桌从主页申请、同意，双方按钮实时切换到私聊并收发文字和表情",
+    );
+  } finally {
+    await Promise.all([host.close(), peer.close()]);
   }
   const a = await client(0),
     b = await client(1);
@@ -381,8 +456,10 @@ async function checkFriends() {
     await b.tab.keyboard.press("Escape");
     await page.waitFor({ state: "hidden" });
     assert.equal(await filter.inputValue(), String(accounts.uids[0]));
-    checked("好友头像打开只读主页，展示佩戴的称号，退出保留筛选");
-    await b.click("私聊");
+    checked("好友头像打开主页，展示佩戴的称号，退出保留筛选");
+    await b.tab.locator(".social-card .profile-trigger").last().click();
+    await page.getByRole("button", { name: "私聊" }).click();
+    await page.waitFor({ state: "hidden" });
     await b.tab
       .locator(".chat-head .title-badge")
       .filter({ hasText: "点灯人" })
@@ -396,8 +473,10 @@ async function checkFriends() {
     await inputB.fill(hello);
     await b.tab.locator(".chat-head .profile-trigger").click();
     await page.locator("h2").waitFor();
-    await b.click("关闭玩家主页");
+    await page.getByRole("button", { name: "私聊" }).click();
+    await page.waitFor({ state: "hidden" });
     assert.equal(await inputB.inputValue(), hello);
+    checked("好友主页直接打开指定私聊，在私聊中再次查看对方主页仍保留当前草稿");
     await b.click("发送");
     await a.tab
       .locator(".social-tabs button")
@@ -685,8 +764,21 @@ async function checkFriends() {
       .waitFor();
     assert.equal(await page.locator("h2").innerText(), nickname);
     assert.equal(await page.getByText(/UID/).count(), 0);
+    await page.getByRole("button", { name: "私聊" }).click();
+    const privateInput = page.getByLabel("私聊消息");
+    await privateInput.fill("在牌桌上查看私聊，草稿留在原会话");
+    await b.click("返回玩家主页");
+    await page.getByRole("button", { name: "私聊" }).click();
+    await privateInput.waitFor();
+    assert.equal(
+      await privateInput.inputValue(),
+      "在牌桌上查看私聊，草稿留在原会话",
+    );
+    await privateInput.fill("");
     await b.click("关闭玩家主页");
-    checked("等待房仅对方真人头像可打开主页，牌桌入口隐藏 UID");
+    checked(
+      "等待房仅对方真人头像可打开主页，牌桌入口隐藏 UID，桌上私聊可返回并保留草稿",
+    );
     await b.tab.screenshot({
       path: join(reportDir, "friends-390.png"),
       fullPage: true,

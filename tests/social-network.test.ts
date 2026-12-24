@@ -458,6 +458,15 @@ test(
     );
     assert.equal((await api(0, gamePage + 4)).status, 400);
     assert.equal((await api(2, gamePage + seat)).status, 403);
+    const seatRequest = (i: number, seat: number) =>
+      api(i, "/friend-requests", "POST", { matchId, seat });
+    assert.equal((await seatRequest(2, seat)).status, 403);
+    assert.equal(
+      (await seatRequest(0, frames[0]!.state.viewerSeat)).status,
+      403,
+    );
+    assert.equal((await seatRequest(0, 4)).status, 400);
+    assert.equal((await seatRequest(0, seat)).data.alreadyFriends, true);
     await until(() => frames.every((f) => f?.state.status === "FINISHED"));
     assert.equal(
       frames[0]!.state.matchResult!.finalPoints.reduce((a, b) => a + b, 0),
@@ -487,8 +496,13 @@ test(
         mode: "FRIENDS",
       },
     ]);
+    assert.deepEqual(resultPage.contact, {
+      relationship: "FRIEND",
+      chatId: chat.id,
+    });
     assert.deepEqual(Object.keys(resultPage).sort(), [
       "avatarId",
+      "contact",
       "displayName",
       "earned",
       "rating",
@@ -593,6 +607,58 @@ test(
       403,
     );
     assert.equal((await api(0, strangerPage)).status, 403);
+    const targetSeat = { roomId: matched.roomId, memberId: updated.memberId };
+    const otherSeat = matched.slots.find(
+      (m: any) => m?.userId === f.users[3].id,
+    );
+    const senderPage =
+      profilePath +
+      "roomId=" +
+      matched.roomId +
+      "&memberId=" +
+      otherSeat.memberId;
+    assert.deepEqual((await ok(3, strangerPage)).contact, {
+      relationship: "NONE",
+    });
+    const sendToSeat = (i: number, body: object) =>
+      api(i, "/friend-requests", "POST", body);
+    assert.equal((await sendToSeat(0, targetSeat)).status, 403);
+    assert.equal(
+      (await sendToSeat(3, { ...targetSeat, uid: profiles[1].uid })).status,
+      400,
+    );
+    assert.equal(
+      (await sendToSeat(3, { ...targetSeat, memberId: randomUUID() })).status,
+      403,
+    );
+    const sent = await ok(3, "/friend-requests", "POST", targetSeat);
+    assert.equal(sent.state, "PENDING");
+    assert.equal(
+      (await sendToSeat(3, targetSeat)).data.requestId,
+      sent.requestId,
+    );
+    assert.deepEqual((await ok(3, strangerPage)).contact, {
+      relationship: "OUTGOING",
+    });
+    const incoming = (await ok(2, senderPage)).contact;
+    assert.deepEqual(incoming, {
+      relationship: "INCOMING",
+      requestId: sent.requestId,
+      version: sent.version,
+    });
+    await ok(2, "/friend-requests/" + incoming.requestId + "/accept", "POST", {
+      expectedVersion: incoming.version,
+    });
+    const contact = (await ok(3, strangerPage)).contact;
+    assert.equal(contact.relationship, "FRIEND");
+    assert.equal(
+      contact.chatId,
+      (await ok(2, "/social/snapshot")).friends[0].chat.id,
+    );
+    assert.deepEqual((await ok(2, senderPage)).contact, contact);
+    await ok(2, "/blocks", "POST", { uid: profiles[3].uid });
+    assert.equal((await sendToSeat(3, targetSeat)).status, 403);
+    assert.equal((await api(2, senderPage)).status, 403);
     writeFileSync(
       reportPath("v41-social-network.json"),
       JSON.stringify(

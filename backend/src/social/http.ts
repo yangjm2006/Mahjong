@@ -9,6 +9,7 @@ import type { SocialService, SocialContext } from "./service.ts";
 import {
   profileUpdateSchema,
   friendInputSchema,
+  profileTargetSchema,
   uidSchema,
   versionSchema,
   inviteInputSchema,
@@ -188,8 +189,8 @@ export function mountSocialRoutes(
     z.object({ uid: z.union([z.number(), z.string().max(40)]) }).strict(),
     (r, p) => s.lookup(ctx(r, true), p.uid),
   );
-  route("post", "/friend-requests", friendInputSchema, (r, p) =>
-    s.sendRequest(ctx(r, true), p.uid),
+  route("post", "/friend-requests", profileTargetSchema, (r, p) =>
+    s.sendRequest(ctx(r, true), "uid" in p ? p.uid : p),
   );
   for (const [path, state] of [
     ["accept", "ACCEPTED"],

@@ -42,6 +42,23 @@ export const versionSchema = z
   .object({ expectedVersion: z.number().int().positive() })
   .strict();
 export const friendInputSchema = z.object({ uid: uidSchema }).strict();
+const profileKey = z.string().min(1).max(128);
+export const profileTargetSchema = z.union([
+  friendInputSchema,
+  z.object({ roomId: profileKey, memberId: profileKey }).strict(),
+  z
+    .object({
+      matchId: profileKey,
+      seat: z.union([
+        z.number().int().min(0).max(3),
+        z
+          .string()
+          .regex(/^[0-3]$/)
+          .transform(Number),
+      ]),
+    })
+    .strict(),
+]);
 export const inviteInputSchema = z
   .object({
     recipientUid: uidSchema,

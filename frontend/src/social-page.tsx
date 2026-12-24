@@ -1,3 +1,5 @@
+import { ProfileChatNavigation } from "./PlayerPage";
+import { relationshipKey } from "./use-social";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { TitledName } from "./TitleBadge";
 import React, { useRef, useState } from "react";
@@ -108,13 +110,7 @@ export function SocialPage({
     };
   }, []);
   // Neither messages nor read receipts change the set of recent tablemates.
-  const relationships =
-    snapshot &&
-    JSON.stringify([
-      snapshot.friends.map((f) => f.uid).sort(),
-      snapshot.receivedRequests.map((r) => r.requestId),
-      snapshot.sentRequests.map((r) => r.requestId),
-    ]);
+  const relationships = relationshipKey(snapshot);
   React.useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -367,7 +363,7 @@ export function SocialPage({
       hour: "2-digit",
       minute: "2-digit",
     });
-  return (
+  const content = (
     <section className="social-page" aria-label="好友">
       <p className="page-sub">常围着一盏灯的人，记在这里</p>
       {stale && (
@@ -814,5 +810,10 @@ export function SocialPage({
         </section>
       )}
     </section>
+  );
+  return (
+    <ProfileChatNavigation.Provider value={(id) => navigate("messages", id)}>
+      {content}
+    </ProfileChatNavigation.Provider>
   );
 }

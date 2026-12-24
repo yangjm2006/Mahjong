@@ -1,9 +1,23 @@
-import { useEffect, useState } from "react";
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 import { HONORS } from "../../shared/honors";
-import type { PlayerProfile } from "../../shared/player-profile";
+import type { ChatDrafts } from "./chat-drafts";
+import type { SocialSnapshot } from "../../shared/social";
+import { relationshipKey } from "./use-social";
+import type {
+  PlayerProfile,
+  ProfileTarget,
+  ProfileContact,
+} from "../../shared/player-profile";
 import { tierName } from "../../shared/rating";
 import { STARTING_POINTS } from "../../shared/types";
-import { api } from "./api";
+import { api, createMutationClient } from "./api";
 import { Avatar } from "./Avatar";
 import { TitleBadge } from "./TitleBadge";
 import { HonorMark, HonorScene } from "./honor-marks";
@@ -119,23 +133,186 @@ function TrophyPanel({ profile }: { profile: PlayerProfile }) {
   );
 }
 
-export function PlayerPage({ path }: { path: string }) {
+export const ProfileSocial = createContext<{
+  snapshot: SocialSnapshot | null;
+  refresh: () => Promise<void>;
+  drafts: ChatDrafts;
+  myAvatar?: string;
+} | null>(null);
+export const ProfileChatNavigation = createContext<
+  ((id: string) => void) | null
+>(null);
+const Thread = lazy(() =>
+  import("./friend-chat").then((m) => ({ default: m.Thread })),
+);
+
+function ContactButton({
+  contact,
+  busy,
+  onAdd,
+  onChat,
+}: {
+  contact: ProfileContact;
+  busy: boolean;
+  onAdd: () => void;
+  onChat: (id: string) => void;
+}) {
+  const friend = contact.relationship === "FRIEND";
+  const label = friend
+    ? contact.chatId
+      ? "私聊"
+      : "已是好友"
+    : contact.relationship === "INCOMING"
+      ? "同意申请"
+      : contact.relationship === "OUTGOING"
+        ? "已申请"
+        : "添加好友";
+  const inactive = friend
+    ? !contact.chatId
+    : contact.relationship === "OUTGOING";
+  return (
+    <button
+      type="button"
+      className="player-contact"
+      disabled={busy || inactive}
+      aria-busy={busy}
+      onClick={() =>
+        friend ? contact.chatId && onChat(contact.chatId) : onAdd()
+      }
+    >
+      <svg
+        viewBox="0 0 20 20"
+        width="17"
+        height="17"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        {inactive || contact.relationship === "INCOMING" ? (
+          <path d="M3 10l4 4 10-10" />
+        ) : friend ? (
+          <>
+            <path d="M2 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-5 3v-3a2 2 0 0 1-2-2z" />
+            <path d="M6 8h8M6 11h5" />
+          </>
+        ) : (
+          <>
+            <circle cx="7" cy="6" r="3.2" />
+            <path d="M1.5 17c0-7 11-7 11 0M15.5 6.5v6M12.5 9.5h6" />
+          </>
+        )}
+      </svg>
+      {busy ? "处理中…" : label}
+    </button>
+  );
+}
+
+export function PlayerPage({
+  path,
+  target,
+  close,
+}: {
+  path: string;
+  target: ProfileTarget;
+  close: () => void;
+}) {
+  const social = useContext(ProfileSocial);
+  const navigate = useContext(ProfileChatNavigation);
+  const relationships = relationshipKey(social?.snapshot ?? null);
+  const [call] = useState(createMutationClient);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [chatId, setChatId] = useState("");
   const [data, setData] = useState<PlayerProfile>();
   const [failure, setFailure] = useState("");
-  const [retry, refresh] = useState(0);
+  const [retry, reloadProfile] = useState(0);
   const [showAwards, setShowAwards] = useState(false);
   useEffect(() => {
     const controller = new AbortController(),
       { signal } = controller;
     api<PlayerProfile>(path, "GET", undefined, {}, { signal })
       .then((p) => {
-        if (!signal.aborted) setData(p);
+        if (!signal.aborted) {
+          setData(p);
+          setFailure("");
+        }
       })
       .catch((e) => {
         if (!signal.aborted) setFailure(e.message);
+      })
+      .finally(() => {
+        if (!signal.aborted) setBusy(false);
       });
     return () => controller.abort();
-  }, [path, retry]);
+  }, [path, retry, relationships]);
+
+  const contact = data?.contact;
+  const friend = social?.snapshot?.friends.find((f) => f.chat?.id === chatId);
+  async function add() {
+    if (!contact || busy || !social) return;
+    setBusy(true);
+    setActionError("");
+    try {
+      if (contact.relationship === "INCOMING") {
+        await call("/friend-requests/" + contact.requestId + "/accept", {
+          expectedVersion: contact.version,
+        });
+      } else if (contact.relationship === "NONE") {
+        await call("/friend-requests", target);
+      }
+      await social.refresh();
+    } catch (e) {
+      setActionError((e as Error).message);
+    } finally {
+      // Keep the previous action disabled until the current relationship arrives.
+      reloadProfile((v) => v + 1);
+    }
+  }
+  function openChat(id: string) {
+    if (!social) return;
+    if (!social.snapshot?.friends.some((f) => f.chat?.id === id)) {
+      setActionError("好友状态已变化，请稍后重试。");
+      void social.refresh();
+      reloadProfile((v) => v + 1);
+      return;
+    }
+    setActionError("");
+    if (navigate) {
+      close();
+      navigate(id);
+    } else setChatId(id);
+  }
+  if (
+    social &&
+    friend?.chat &&
+    contact?.relationship === "FRIEND" &&
+    contact.chatId === chatId
+  )
+    return (
+      <section className="profile-thread" aria-label="好友私聊">
+        <Suspense
+          fallback={
+            <p className="player-empty" role="status">
+              正在打开私聊…
+            </p>
+          }
+        >
+          <Thread
+            key={chatId}
+            friend={{ ...friend, chat: friend.chat }}
+            inProfile
+            select={() => setChatId("")}
+            invite={() => null}
+            drafts={social.drafts}
+            myAvatar={social.myAvatar}
+            refresh={social.refresh}
+          />
+        </Suspense>
+      </section>
+    );
   if (failure)
     return (
       <div className="player-empty" role="alert">
@@ -145,7 +322,7 @@ export function PlayerPage({ path }: { path: string }) {
           className="secondary"
           onClick={() => {
             setFailure("");
-            refresh((v) => v + 1);
+            reloadProfile((v) => v + 1);
           }}
         >
           重新加载
@@ -173,7 +350,20 @@ export function PlayerPage({ path }: { path: string }) {
           </div>
           {data.uid != null && <small>UID {data.uid}</small>}
         </div>
+        {social && contact && (
+          <ContactButton
+            contact={contact}
+            busy={busy}
+            onAdd={add}
+            onChat={openChat}
+          />
+        )}
       </header>
+      {actionError && (
+        <div className="player-contact-error" role="alert">
+          {actionError}
+        </div>
+      )}
       <nav className="player-tabs" aria-label="玩家主页分区">
         <button
           type="button"

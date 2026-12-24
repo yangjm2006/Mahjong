@@ -1,4 +1,8 @@
-import type { PlayerProfile } from "../../../shared/player-profile.ts";
+import type {
+  PlayerProfile,
+  ProfileContact,
+  TableProfileTarget,
+} from "../../../shared/player-profile.ts";
 import { DEFAULT_AVATAR } from "../../../shared/avatars.ts";
 import { readHonors } from "../honors.ts";
 import { rankStats } from "../history.ts";
@@ -63,7 +67,9 @@ export interface SocialContext {
   requestId: string;
   ip: string;
 }
+type ProfileSeat = Pick<Member, "participantKind" | "userId"> | undefined;
 interface Hooks {
+  profileSeat?: (actor: Identity, target: TableProfileTarget) => ProfileSeat;
   serialize: <T>(fn: () => Promise<T>) => Promise<T>;
   roomChanged: (room: Room) => void;
   reloadRooms: () => Promise<void>;
@@ -724,13 +730,50 @@ export class SocialService {
       profileVersion: Number(old!.profile_version) + 1,
     };
   }
+  private async tablePeer(tx: Sql, viewer: string, seat: ProfileSeat) {
+    if (
+      seat?.participantKind !== "HUMAN" ||
+      !seat.userId ||
+      seat.userId === viewer ||
+      (await this.blocked(tx, viewer, seat.userId))
+    )
+      return;
+    return seat.userId;
+  }
+  private async profileContact(
+    tx: Sql,
+    viewer: string,
+    other: string,
+  ): Promise<ProfileContact> {
+    const key = pair(viewer, other);
+    const friend = await tx.one(
+      "SELECT c.chat_id FROM friendships f LEFT JOIN friend_chats c ON c.pair_key=f.pair_key WHERE f.pair_key=?",
+      [key],
+    );
+    if (friend)
+      return {
+        relationship: "FRIEND",
+        ...(this.capabilities().friendChat && friend.chat_id
+          ? { chatId: friend.chat_id }
+          : {}),
+      };
+    const pending = await tx.one(
+      "SELECT request_id,sender_id,version FROM friend_requests WHERE pair_key=? AND state='PENDING' AND expires_at>?",
+      [key, this.now()],
+    );
+    if (!pending) return { relationship: "NONE" };
+    if (pending.sender_id === viewer) return { relationship: "OUTGOING" };
+    return {
+      relationship: "INCOMING",
+      requestId: pending.request_id,
+      version: Number(pending.version),
+    };
+  }
   /** The server resolves table seats from committed snapshots, never from a submitted user ID. */
   async playerProfile(
     tx: Sql,
     viewer: Pick<Identity, "userId" | "kind">,
-    target:
-      | { uid: number }
-      | { seat: Pick<Member, "participantKind" | "userId"> | undefined },
+    target: { uid: number } | { seat: ProfileSeat },
   ): Promise<PlayerProfile> {
     const unavailable = () =>
       error("PROFILE_UNAVAILABLE", "暂时无法查看这位玩家的主页", 403);
@@ -742,25 +785,31 @@ export class SocialService {
         "SELECT user_id FROM social_profiles WHERE uid=?",
         [target.uid],
       );
-      if (!person || !(await this.friends(tx, viewer.userId, person.user_id)))
+      if (
+        !person ||
+        person.user_id === viewer.userId ||
+        (await this.blocked(tx, viewer.userId, person.user_id))
+      )
         return unavailable();
       userId = person.user_id;
     } else {
-      const m = target.seat;
-      if (
-        m?.participantKind !== "HUMAN" ||
-        !m.userId ||
-        m.userId === viewer.userId ||
-        (await this.blocked(tx, viewer.userId, m.userId))
-      )
-        return unavailable();
-      userId = m.userId;
+      const peer = await this.tablePeer(tx, viewer.userId, target.seat);
+      if (!peer) return unavailable();
+      userId = peer;
     }
     const profile = await tx.one(
-      "SELECT u.display_name,p.avatar_id FROM auth_users u LEFT JOIN social_profiles p ON p.user_id=u.user_id WHERE u.user_id=?",
+      "SELECT u.display_name,p.avatar_id,u.kind FROM auth_users u LEFT JOIN social_profiles p ON p.user_id=u.user_id WHERE u.user_id=?",
       [userId],
     );
     if (!profile) return unavailable();
+    const contact =
+      viewer.kind === "ACCOUNT" &&
+      profile.kind === "ACCOUNT" &&
+      this.capabilities().friends
+        ? await this.profileContact(tx, viewer.userId, userId)
+        : undefined;
+    if ("uid" in target && contact?.relationship !== "FRIEND")
+      return unavailable();
     const { earned } = await readHonors(tx, userId);
     const ranks = await tx.rows<{
       rank: number;
@@ -783,6 +832,7 @@ export class SocialService {
       displayName: profile.display_name,
       avatarId: profile.avatar_id ?? DEFAULT_AVATAR,
       ...("uid" in target ? { uid: target.uid } : {}),
+      ...(contact && { contact }),
       rating: this.hooks.ratingOf(userId),
       ...this.titleFields(userId),
       earned: HONORS.filter((h) => earned[h.id]).map((h) => h.id),
@@ -798,26 +848,34 @@ export class SocialService {
   async lookup(ctx: SocialContext, uid: number | string) {
     return this.mutate(ctx, "LOOKUP", { uid }, async (tx, s) => {
       const id = await this.target(tx, uid, s.userId);
-      let relationship =
+      const relationship =
         id === s.userId
           ? "SELF"
-          : (await this.friends(tx, s.userId, id))
-            ? "FRIEND"
-            : "NONE";
-      if (relationship === "NONE") {
-        const r = await tx.one(
-          "SELECT sender_id FROM friend_requests WHERE pair_key=? AND state='PENDING'",
-          [pair(s.userId, id)],
-        );
-        if (r)
-          relationship = r.sender_id === s.userId ? "OUTGOING" : "INCOMING";
-      }
+          : (await this.profileContact(tx, s.userId, id)).relationship;
       return { ...(await this.person(tx, id)), relationship };
     });
   }
-  async sendRequest(ctx: SocialContext, uid: number) {
-    return this.mutate(ctx, "REQUEST_SEND", { uid }, async (tx, s, w) => {
-      const other = await this.target(tx, uid, s.userId);
+  async sendRequest(ctx: SocialContext, input: number | TableProfileTarget) {
+    const target = typeof input === "number" ? { uid: input } : input;
+    return this.mutate(ctx, "REQUEST_SEND", target, async (tx, s, w) => {
+      // Resolve inside the serialized mutation so a transfer cannot retarget the request.
+      let other: string;
+      if ("uid" in target) other = await this.target(tx, target.uid, s.userId);
+      else {
+        const peer = await this.tablePeer(
+          tx,
+          s.userId,
+          this.hooks.profileSeat?.(s, target),
+        );
+        if (
+          !peer ||
+          !(await tx.one("SELECT user_id FROM auth_accounts WHERE user_id=?", [
+            peer,
+          ]))
+        )
+          error("PROFILE_UNAVAILABLE", "暂时无法向这位玩家发出好友申请", 403);
+        other = peer;
+      }
       await this.expire(tx, w, other);
       if (other === s.userId) error("SELF_NOT_ALLOWED", "这是你的账号");
       const key = pair(s.userId, other);

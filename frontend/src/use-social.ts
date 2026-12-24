@@ -96,3 +96,15 @@ export function useSocial(
     stale: !connected || !!error,
   };
 }
+
+// Messages, read receipts and presence changes should not reload open profiles.
+export function relationshipKey(snapshot: SocialSnapshot | null) {
+  return (
+    snapshot &&
+    JSON.stringify([
+      snapshot.friends.map((f) => f.chat?.id ?? f.uid).sort(),
+      snapshot.receivedRequests.map((r) => r.requestId),
+      snapshot.sentRequests.map((r) => r.requestId),
+    ])
+  );
+}

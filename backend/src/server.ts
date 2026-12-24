@@ -6,8 +6,9 @@ import { mountSocialRoutes } from "./social/http.ts";
 import {
   DEFAULT_AVATAR,
   nicknameSchema,
-  uidSchema,
+  profileTargetSchema,
 } from "../../shared/social.ts";
+import type { TableProfileTarget } from "../../shared/player-profile.ts";
 import express, { type Request, type Response } from "express";
 import { createServer } from "node:http";
 import { createHash, randomBytes, randomInt } from "node:crypto";
@@ -611,6 +612,7 @@ const social = new SocialService(store, auth, {
   ratingOf,
   titleOf,
   roomStatus: (id) => rooms.current(id)?.status,
+  profileSeat,
   roomChanged: publishRoom,
   reloadRooms: async () => {
     rooms = await loadRooms();
@@ -936,57 +938,41 @@ route("get", "/me", async (req, res) => {
     },
   });
 });
-const profileTarget = z.union([
-  z.object({ uid: uidSchema }).strict(),
-  z.object({ roomId: id, memberId: id }).strict(),
-  z
-    .object({
-      matchId: id,
-      seat: z
-        .string()
-        .regex(/^[0-3]$/)
-        .transform(Number),
-    })
-    .strict(),
-]);
+// Reads and friend requests must resolve the same committed seat, including after a shuffle.
+function profileSeat(actor: Session, target: TableProfileTarget) {
+  const room = rooms.current(actor.userId);
+  if ("roomId" in target) {
+    if (room?.roomId !== target.roomId) return;
+    return room.slots.find((m) => m?.memberId === target.memberId) ?? undefined;
+  }
+  const game = games.get(target.matchId);
+  if (
+    room?.matchId === target.matchId &&
+    game?.players.some((p) => p.userId === actor.userId)
+  )
+    return game.players[target.seat];
+  // Reattaching an archived game cannot grant access to its players.
+  const binding = bindings.get(actor.userId);
+  if (
+    !room &&
+    binding?.sessionHash === actor.tokenHash &&
+    binding.result?.matchId === target.matchId &&
+    subscriptions.get(binding.socketId) === target.matchId
+  )
+    return binding.result.seats[target.seat];
+}
 route("get", "/players/profile", async (req, res) => {
   res.set("Cache-Control", "private, no-store");
-  const target = parse(profileTarget, req.query);
+  const target = parse(profileTargetSchema, req.query);
   const viewer = user(req);
   limited("player-profile:" + viewer.userId, 90);
   const data = await store.transaction(async (tx) => {
     const actor = user(req);
-    if ("uid" in target) return social.playerProfile(tx, actor, target);
-    const room = rooms.current(actor.userId);
-    if ("roomId" in target) {
-      const seat =
-        room?.roomId === target.roomId
-          ? room.slots.find((m) => m?.memberId === target.memberId)
-          : undefined;
-      return social.playerProfile(tx, actor, { seat: seat ?? undefined });
-    }
-    // The game shuffles a copy of the lobby seats at each start.
-    const game = games.get(target.matchId);
-    if (
-      room?.matchId === target.matchId &&
-      game?.players.some((p) => p.userId === actor.userId)
-    )
-      return social.playerProfile(tx, actor, {
-        seat: game.players[target.seat],
-      });
-    // A completed table releases its seats. Reattaching an archived game
-    // cannot grant access to its players' profiles.
-    const binding = bindings.get(actor.userId);
-    if (
-      !room &&
-      binding?.sessionHash === actor.tokenHash &&
-      binding.result?.matchId === target.matchId &&
-      subscriptions.get(binding.socketId) === target.matchId
-    )
-      return social.playerProfile(tx, actor, {
-        seat: binding.result.seats[target.seat],
-      });
-    fail("PROFILE_UNAVAILABLE", "这张牌桌已变更，无法查看玩家主页", 403);
+    return social.playerProfile(
+      tx,
+      actor,
+      "uid" in target ? target : { seat: profileSeat(actor, target) },
+    );
   });
   res.json({ data });
 });

@@ -123,3 +123,46 @@ html:has(.player-page[open]) { overflow: hidden; }
   .player-tabs button { min-height: 38px; }
   .player-scroll { min-height: 0; padding-block: 12px; }
 }
+
+.player-banner:has(.player-contact) .honor-scene { height: 44%; right: 0; }
+.player-contact {
+  --color-focus: var(--color-focus-felt);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 14px;
+  margin-left: auto;
+  align-self: flex-start;
+  margin-top: 4px;
+  border-radius: var(--radius-pill);
+  background: #ffe4a4;
+  color: #173648;
+  font-size: var(--text-sm);
+  font-weight: 650;
+  box-shadow: 0 2px 6px #0d334735;
+}
+.player-contact:hover:enabled { background: #fff1cc; }
+.player-contact:disabled { color: var(--color-felt-ink); background: #174459; box-shadow: inset 0 0 0 1px #ffffff48; opacity: 1; }
+.player-contact-error { padding: 8px var(--pad); color: var(--color-error); background: var(--color-error-wash); }
+.player-page .profile-thread { display: flex; flex-direction: column; min-height: 0; height: min(640px, 100dvh - 72px); background: var(--color-surface); }
+.profile-thread .chat-thread { flex: 1; min-height: 0; }
+.profile-thread .chat-head { padding-inline: 12px; }
+.profile-thread .chat-back { display: grid; place-items: center; min-width: 36px; min-height: var(--control-h); }
+.profile-thread .chat-compose, .profile-thread .chat-log { padding-inline: 12px; }
+@media (max-width: 460px) {
+  .player-banner:has(.player-contact) { gap: 10px; }
+  .player-contact { padding: 0 10px; font-size: var(--text-xs); }
+  .player-banner:has(.player-contact) h2 { font-size: var(--text-lg); }
+  .player-banner:has(.player-contact) > div > div { gap: 4px 7px; }
+}
+@media (max-width: 360px) {
+  .player-contact svg { display: none; }
+}
+@media (max-height: 500px) {
+  .player-banner:has(.player-contact) .honor-scene { height: 85%; right: 130px; }
+  .player-banner:has(.player-contact)::before { background: linear-gradient(90deg,#0d3347 30%,transparent 70%); }
+  .player-page .profile-thread { height: calc(100dvh - 52px); }
+}

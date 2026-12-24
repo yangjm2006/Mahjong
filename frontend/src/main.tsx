@@ -1,3 +1,4 @@
+import { ProfileSocial } from "./PlayerPage";
 import { TitleBadge } from "./TitleBadge";
 import type { HonorId } from "../../shared/honors";
 import { readLocalPreference, writeLocalPreference } from "./table-preferences";
@@ -1081,7 +1082,7 @@ function App() {
   }
   const view = frame?.state;
   const finalOpen = screen === "game" && view?.hand.phase === "MATCH_RESULT";
-  return (
+  const app = (
     <div className={`app ${screen === "game" ? "game-app" : ""}`}>
       <header className="header">
         <button className="brand" onClick={() => setScreen("home")}>
@@ -1489,6 +1490,18 @@ function App() {
         </footer>
       )}
     </div>
+  );
+  return (
+    <ProfileSocial.Provider
+      value={{
+        snapshot: social.snapshot,
+        refresh: social.refresh,
+        drafts: social.drafts,
+        myAvatar: me?.avatarId,
+      }}
+    >
+      {app}
+    </ProfileSocial.Provider>
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
