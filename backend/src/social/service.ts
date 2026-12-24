@@ -6,6 +6,7 @@ import {
   appendMessage,
   chatSummaries,
   getMessages,
+  type OutgoingMessage,
 } from "./chat.ts";
 import type { Store } from "../store.ts";
 import type { Sql } from "../sql.ts";
@@ -860,20 +861,30 @@ export class SocialService {
       return getMessages(tx, s.userId, id, cursor);
     });
   }
-  async sendMessage(ctx: SocialContext, id: string, text: string) {
-    return this.mutate(ctx, "CHAT_SEND", { id, text }, async (tx, s, w) => {
-      const { seq, other } = await appendMessage(
-        tx,
-        s.userId,
-        id,
-        text,
-        this.now(),
-      );
-      w.changed.add(s.userId);
-      w.changed.add(other);
-      // Idempotency receipts, audit events and push notifications never copy the body.
-      return { seq };
-    });
+  async sendMessage(
+    ctx: SocialContext,
+    id: string,
+    input: string | OutgoingMessage,
+  ) {
+    const content = typeof input === "string" ? { text: input } : input;
+    return this.mutate(
+      ctx,
+      "CHAT_SEND",
+      { id, ...content },
+      async (tx, s, w) => {
+        const { seq, other } = await appendMessage(
+          tx,
+          s.userId,
+          id,
+          content,
+          this.now(),
+        );
+        w.changed.add(s.userId);
+        w.changed.add(other);
+        // Idempotency receipts, audit events and push notifications never copy the body.
+        return { seq };
+      },
+    );
   }
   async readMessages(ctx: SocialContext, id: string, through: number) {
     return this.mutate(ctx, "CHAT_READ", { id, through }, async (tx, s, w) => {

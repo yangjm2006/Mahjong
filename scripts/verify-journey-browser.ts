@@ -395,6 +395,80 @@ async function checkFriends() {
       1,
     );
     checked("双向私聊免刷新，切走保留草稿，丢失发送回执后重试未重复");
+    await a.click("返回会话列表");
+    await inputB.fill("表情发完再写的草稿");
+    await b.click("小狐狸表情");
+    const emotePicker = b.tab.locator(".chat-emote-picker");
+    assert.equal(await emotePicker.locator(".table-emote").count(), 12);
+    await b.tab.route("**/chats/*/messages", async (route: any) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await route.fetch();
+      await route.abort("failed");
+    });
+    await b.click("发送表情：比心");
+    await b.tab.locator(".chat-emote-error").waitFor();
+    await b.tab.unroute("**/chats/*/messages");
+    await b.click("重试表情");
+    await b.tab.locator(".chat-emote-error").waitFor({ state: "hidden" });
+    assert.equal(await inputB.inputValue(), "表情发完再写的草稿");
+    await a.tab
+      .locator(".chat-preview")
+      .filter({ hasText: "[比心]" })
+      .waitFor();
+    assert.equal(
+      await a.tab.locator(".chat-contact .social-badge").innerText(),
+      "1",
+    );
+    await a.tab.locator(".chat-contact").click();
+    const heart = a.tab.locator('.chat-emote svg[aria-label="比心"]');
+    await heart.waitFor();
+    assert.equal(await heart.count(), 1);
+    await b.tab.locator(".chat-receipt").filter({ hasText: "已读" }).waitFor();
+    await a.click("小狐狸表情");
+    await a.click("发送表情：加油");
+    await b.tab.locator('.chat-emote svg[aria-label="加油"]').waitFor();
+    await inputB.fill("");
+    await b.click("小狐狸表情");
+    for (const [width, height] of [
+      [320, 640],
+      [390, 844],
+      [568, 320],
+      [667, 375],
+      [1280, 920],
+    ]) {
+      await b.tab.setViewportSize({ width, height });
+      await delay(100);
+      assert(
+        await b.tab.locator(".chat-thread").evaluate((el: HTMLElement) => {
+          const tray = el.querySelector(".chat-emote-picker")!;
+          const log = el.querySelector(".chat-log")!;
+          const composer = el
+            .querySelector(".chat-compose")!
+            .getBoundingClientRect();
+          const latest = log
+            .querySelector('.chat-emote svg[aria-label="加油"]')!
+            .getBoundingClientRect();
+          return (
+            composer.top >= 0 &&
+            composer.bottom <= window.innerHeight + 1 &&
+            el.scrollWidth <= el.clientWidth &&
+            tray.scrollWidth <= tray.clientWidth &&
+            latest.top >= Math.max(0, log.getBoundingClientRect().top) &&
+            latest.bottom <= composer.top &&
+            log.scrollHeight - log.scrollTop - log.clientHeight < 3
+          );
+        }),
+        "表情面板和最新一条消息应可见 " + width,
+      );
+      await b.tab.locator(".chat-shell").screenshot({
+        path: join(reportDir, "friend-emotes-" + width + ".png"),
+      });
+    }
+    await b.tab.keyboard.press("Escape");
+    await emotePicker.waitFor({ state: "hidden" });
+    checked(
+      "好友私聊共用 12 枚小狐狸表情，草稿、重试、列表摘要、已读和横竖屏正常",
+    );
     for (const width of [320, 390, 1280]) {
       await b.tab.setViewportSize({ width, height: 844 });
       assert(
@@ -447,7 +521,9 @@ async function checkFriends() {
             "Content-Type": "application/json",
             "Idempotency-Key": crypto.randomUUID(),
           },
-          body: JSON.stringify({ text: "离线留言 " + i }),
+          body: JSON.stringify(
+            i === 2 ? { emote: "tea" } : { text: "离线留言 " + i },
+          ),
         });
         if (!sent.ok) throw new Error("积压消息发送失败 " + sent.status);
       }
@@ -458,7 +534,8 @@ async function checkFriends() {
     const log = a.tab.locator(".chat-log");
     const count = a.tab.locator(".inbox-link .social-badge");
     await log.getByText("离线留言 1", { exact: true }).waitFor();
-    assert.equal(await log.locator(".chat-bubble").count(), CHAT_PAGE_SIZE);
+    await log.locator('.chat-emote svg[aria-label="喝茶"]').waitFor();
+    assert.equal(await log.locator(".chat-line").count(), CHAT_PAGE_SIZE);
     assert.equal(await count.innerText(), String(backlog));
     await log.evaluate((el: HTMLElement) => {
       el.scrollTop = el.scrollHeight;
@@ -474,7 +551,8 @@ async function checkFriends() {
     await a.tab.locator(".chat-contact").click();
     await a.click("加载更早消息");
     await log.getByText(hello, { exact: true }).waitFor();
-    assert.equal(await log.locator(".chat-bubble").count(), backlog + 4);
+    assert.equal(await log.locator(".chat-line").count(), backlog + 6);
+    assert.equal(await heart.count(), 1);
     await log.evaluate((el: HTMLElement) => {
       el.scrollTop = 0;
     });

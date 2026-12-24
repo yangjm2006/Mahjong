@@ -1,5 +1,5 @@
 import { memo, useId } from "react";
-import { TABLE_EMOTES, type EmoteId } from "../../shared/table-chat";
+import { EMOTES, EMOTE_IDS, type EmoteId } from "../../shared/emotes";
 
 const ink = "#45243a",
   paper = "#fff6da",
@@ -87,7 +87,12 @@ function Eye({ id, right }: { id: EmoteId; right: boolean }) {
           stroke="#297598"
           strokeWidth="1.8"
         />
-        <path d="M-3 5Q-4 19-13 29" fill="none" stroke="white" strokeWidth="3" />
+        <path
+          d="M-3 5Q-4 19-13 29"
+          fill="none"
+          stroke="white"
+          strokeWidth="3"
+        />
         <path d="M-8-5 6 1-9 3" fill="none" strokeWidth="5" />
       </>
     );
@@ -174,7 +179,7 @@ function TableEmote({ id }: { id: EmoteId }) {
       className="table-emote"
       viewBox="-8 -9 144 144"
       role="img"
-      aria-label={TABLE_EMOTES[id]}
+      aria-label={EMOTES[id]}
       width="72"
       height="72"
       xmlns="http://www.w3.org/2000/svg"
@@ -443,4 +448,26 @@ function TableEmote({ id }: { id: EmoteId }) {
   );
 }
 
-export default memo(TableEmote);
+const FoxEmote = memo(TableEmote);
+export default FoxEmote;
+
+export function EmoteButtons({
+  disabled,
+  onSend,
+}: {
+  disabled: boolean;
+  onSend: (id: EmoteId) => void;
+}) {
+  return EMOTE_IDS.map((id) => (
+    <button
+      type="button"
+      key={id}
+      title={EMOTES[id]}
+      aria-label={"发送表情：" + EMOTES[id]}
+      disabled={disabled}
+      onClick={() => onSend(id)}
+    >
+      <FoxEmote id={id} />
+    </button>
+  ));
+}

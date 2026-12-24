@@ -1,5 +1,7 @@
 import {
   Fragment,
+  useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -8,9 +10,11 @@ import {
 } from "react";
 import type { ChatSummary, Friend } from "../../shared/social";
 import { CHAT_MAX_LENGTH, chatText } from "../../shared/chat";
+import { emotePreview, isEmoteId, type EmoteId } from "../../shared/emotes";
 import type { ChatDrafts } from "./chat-drafts";
 import { useChat } from "./use-chat";
 import { Avatar } from "./Avatar";
+import FoxEmote, { EmoteButtons } from "./TableEmote";
 import "./friend-chat.css";
 
 export const presence = {
@@ -190,7 +194,14 @@ export function FriendChat({
                       </span>
                       <span>
                         <span className="chat-preview">
-                          {draft && selected !== id ? (
+                          {draft?.emote &&
+                          selected !== id &&
+                          draft.sending !== "text" ? (
+                            <>
+                              <b>{draft.sending ? "发送中" : "待重试"}</b>{" "}
+                              {emotePreview(draft.emote.id)}
+                            </>
+                          ) : draft && selected !== id ? (
                             <>
                               <b>{draft.sending ? "发送中" : "草稿"}</b>{" "}
                               {draft.text}
@@ -260,6 +271,34 @@ function Thread({
   const check = chatText(text);
   const warning = draft?.error || (text.trim() && check.error);
   const field = useRef<HTMLTextAreaElement>(null);
+  const [showEmotes, setShowEmotes] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const palette = useRef<HTMLDivElement>(null);
+  const pickerId = useId();
+  const failedEmote = draft?.emote?.error ? draft.emote : null;
+  useEffect(() => {
+    if (!showEmotes) return;
+    function revealComposer() {
+      palette.current?.closest("form")?.scrollIntoView({ block: "nearest" });
+    }
+    function outside(e: Event) {
+      const target = e.target as Node;
+      if (
+        !toggle.current?.contains(target) &&
+        !palette.current?.contains(target)
+      )
+        setShowEmotes(false);
+    }
+    revealComposer();
+    window.addEventListener("resize", revealComposer);
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    return () => {
+      window.removeEventListener("resize", revealComposer);
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
+  }, [showEmotes]);
   const mounted = useRef(false);
   useLayoutEffect(() => {
     mounted.current = true;
@@ -267,15 +306,16 @@ function Thread({
       mounted.current = false;
     };
   }, []);
-  async function send() {
-    if (check.error || draft?.sending) return;
-    const seq = await drafts.send(chat.id);
+  async function send(emote?: EmoteId) {
+    if ((!emote && check.error) || draft?.sending) return;
+    setShowEmotes(false);
+    const seq = await drafts.send(chat.id, emote);
     if (!mounted.current) return;
     if (seq) {
       if (view.more) void view.load("latest");
       else view.scrollEnd();
       if (matchMedia("(pointer:fine)").matches)
-        field.current?.focus({ preventScroll: true });
+        (emote ? toggle : field).current?.focus({ preventScroll: true });
     }
     void refresh();
   }
@@ -367,13 +407,19 @@ function Thread({
                   aria-label={m.mine ? "我" : friend.displayName}
                 >
                   <Avatar id={m.mine ? myAvatar : friend.avatarId} label="" />
-                  <div
-                    className="chat-bubble"
-                    title={time(m.sentAt, true)}
-                    dir="auto"
-                  >
-                    {m.text}
-                  </div>
+                  {isEmoteId(m.emote) ? (
+                    <span className="chat-emote" title={time(m.sentAt, true)}>
+                      <FoxEmote id={m.emote} />
+                    </span>
+                  ) : (
+                    <div
+                      className="chat-bubble"
+                      title={time(m.sentAt, true)}
+                      dir="auto"
+                    >
+                      {m.text}
+                    </div>
+                  )}
                 </div>
                 {m.seq === lastMine && (
                   <small className="chat-receipt">
@@ -414,11 +460,50 @@ function Thread({
       </div>
       <form
         className="chat-compose"
+        onKeyDown={(e) => {
+          if (showEmotes && e.key === "Escape" && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            e.stopPropagation();
+            setShowEmotes(false);
+            toggle.current?.focus({ preventScroll: true });
+          }
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           void send();
         }}
       >
+        {showEmotes && (
+          <div
+            ref={palette}
+            id={pickerId}
+            className="chat-emote-picker"
+            role="group"
+            aria-label="小狐狸表情"
+          >
+            <EmoteButtons disabled={!!draft?.sending} onSend={send} />
+          </div>
+        )}
+        {failedEmote && (
+          <div className="chat-emote-error" role="alert">
+            <FoxEmote id={failedEmote.id} />
+            <span>{failedEmote.error}</span>
+            <button
+              type="button"
+              disabled={!!draft?.sending}
+              onClick={() => send(failedEmote.id)}
+            >
+              重试表情
+            </button>
+            <button
+              type="button"
+              disabled={!!draft?.sending}
+              onClick={() => drafts.dismissEmote(chat.id)}
+            >
+              取消
+            </button>
+          </div>
+        )}
         <textarea
           ref={field}
           aria-label="私聊消息"
@@ -427,7 +512,7 @@ function Thread({
             friend.status === "OFFLINE" ? "对方离线，可以留言…" : "写条消息…"
           }
           value={text}
-          readOnly={draft?.sending}
+          readOnly={!!draft?.sending}
           autoComplete="off"
           onChange={(e) => drafts.edit(chat.id, e.target.value)}
           onKeyDown={(e) => {
@@ -444,8 +529,29 @@ function Thread({
           }}
         />
         <div className="chat-send">
+          <button
+            type="button"
+            className="chat-emote-toggle"
+            ref={toggle}
+            aria-label="小狐狸表情"
+            aria-expanded={showEmotes}
+            aria-controls={showEmotes ? pickerId : undefined}
+            disabled={!!draft?.sending || !!failedEmote}
+            onClick={(e) => {
+              if (!showEmotes && e.detail === 0)
+                requestAnimationFrame(() =>
+                  palette.current?.querySelector("button")?.focus(),
+                );
+              setShowEmotes(!showEmotes);
+            }}
+          >
+            <FoxEmote id="wave" />
+            表情
+          </button>
           {warning ? (
             <span role="alert">{warning}</span>
+          ) : showEmotes ? (
+            <small className="chat-emote-hint">点选即发送</small>
           ) : (
             <small className="chat-keys">Enter 发送 · Shift + Enter 换行</small>
           )}
@@ -454,9 +560,13 @@ function Thread({
           </small>
           <button
             className="primary"
-            disabled={!!check.error || draft?.sending}
+            disabled={!!check.error || !!draft?.sending}
           >
-            {draft?.sending ? "发送中…" : draft?.error ? "重试" : "发送"}
+            {draft?.sending === "text"
+              ? "发送中…"
+              : draft?.error
+                ? "重试"
+                : "发送"}
             <svg
               aria-hidden="true"
               width="16"

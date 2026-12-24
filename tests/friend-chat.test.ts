@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { fixture } from "./social-fixture.ts";
 import { CHAT_MAX_LENGTH, CHAT_PAGE_SIZE } from "../shared/chat.ts";
+import { EMOTE_IDS, emotePreview } from "../shared/emotes.ts";
 import { migrateSocial } from "../backend/src/social/schema.ts";
 
 const code = (expected: string) => (e: { code: string }) => e.code === expected;
@@ -59,6 +60,53 @@ test("私聊只对好友双方开放，重试不重复，回执、审计与推�
     assert(!JSON.stringify(rows).includes("灯下见"));
   }
   assert(!JSON.stringify(f.published).includes("灯下见"));
+});
+
+test("旧私聊升级后保留原文，狐狸表情可离线收取、预览、去重及已读", async (t) => {
+  const f = await fixture();
+  t.after(() => f.close());
+  await f.friend(0, 1);
+  const { id } = await chat(f);
+  await f.social.sendMessage(f.ctx(0), id, "[比心]");
+  await f.store.transaction(async (tx) => {
+    await tx.query("ALTER TABLE friend_messages DROP COLUMN emote_id");
+    await migrateSocial(tx, f.now());
+  });
+  await assert.rejects(
+    f.social.sendMessage(f.ctx(2), id, { emote: "wave" }),
+    code("CHAT_UNAVAILABLE"),
+  );
+  for (const emote of EMOTE_IDS) {
+    const key = f.ctx(0);
+    const receipt = await f.social.sendMessage(key, id, { emote });
+    assert.deepEqual(await f.social.sendMessage(key, id, { emote }), receipt);
+    await assert.rejects(
+      f.social.sendMessage(key, id, emotePreview(emote)),
+      code("REQUEST_ID_CONFLICT"),
+    );
+    assert.equal((await chat(f, 1, 0)).last?.preview, emotePreview(emote));
+  }
+  await f.store.transaction((tx) => migrateSocial(tx, f.now()));
+  const { items } = await f.social.messages(f.ctx(1), id);
+  assert.equal(items[0].text, "[比心]");
+  assert.equal(items[0].emote, undefined);
+  assert.deepEqual(
+    items.slice(1).map((m) => m.emote),
+    EMOTE_IDS,
+  );
+  assert.deepEqual(
+    items.slice(1).map((m) => m.text),
+    EMOTE_IDS.map(emotePreview),
+  );
+  assert.equal((await chat(f, 1, 0)).unread, items.length);
+  await f.social.readMessages(f.ctx(1), id, items.length);
+  assert.equal((await chat(f)).peerReadThrough, items.length);
+  assert.equal((await chat(f, 1, 0)).unread, 0);
+  await f.social.block(f.ctx(1), f.uids[0]);
+  await assert.rejects(
+    f.social.sendMessage(f.ctx(0), id, { emote: "wave" }),
+    code("CHAT_UNAVAILABLE"),
+  );
 });
 
 test("会话按序号分页，离线积压和并发双向发送无遗漏，已读只推进到已展示的位置", async (t) => {

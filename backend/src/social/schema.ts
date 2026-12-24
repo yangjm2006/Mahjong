@@ -136,6 +136,8 @@ async function protectUid(tx: Sql) {
 }
 export async function migrateSocial(tx: Sql, now = Date.now()) {
   for (const statement of SOCIAL_SCHEMA) await tx.query(statement);
+  if (!(await columns(tx, "friend_messages")).has("emote_id"))
+    await tx.query("ALTER TABLE friend_messages ADD COLUMN emote_id TEXT");
   await migrateUid(tx);
   await protectUid(tx);
   for (const row of await tx.rows(

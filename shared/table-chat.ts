@@ -1,4 +1,6 @@
 import { chatText } from "./chat.ts";
+import type { EmoteId } from "./emotes.ts";
+export { EMOTES as TABLE_EMOTES, type EmoteId } from "./emotes.ts";
 
 export const TABLE_PHRASES = {
   hello: "大家好，请多指教！",
@@ -13,22 +15,6 @@ export const TABLE_PHRASES = {
   bye: "辛苦了，下次见！",
 } as const;
 
-export const TABLE_EMOTES = {
-  wave: "招手",
-  bow: "鞠躬",
-  heart: "比心",
-  cheer: "加油",
-  laugh: "大笑",
-  wow: "震惊",
-  sweat: "汗颜",
-  cry: "泪奔",
-  think: "思考",
-  tea: "喝茶",
-  sleepy: "困了",
-  luck: "好运",
-} as const;
-
-export type EmoteId = keyof typeof TABLE_EMOTES;
 export type TableContent =
   | { kind: "phrase"; id: keyof typeof TABLE_PHRASES }
   | { kind: "emote"; id: EmoteId }

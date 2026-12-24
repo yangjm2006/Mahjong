@@ -4,6 +4,7 @@ import { z } from "zod";
 import { transferSchema } from "../lobby.ts";
 import { AuthError } from "../auth/types.ts";
 import { CHAT_MAX_LENGTH } from "../../../shared/chat.ts";
+import { EMOTE_IDS } from "../../../shared/emotes.ts";
 import type { SocialService, SocialContext } from "./service.ts";
 import {
   profileUpdateSchema,
@@ -168,8 +169,11 @@ export function mountSocialRoutes(
   route(
     "post",
     "/chats/:chatId/messages",
-    z.object({ text: z.string().max(CHAT_MAX_LENGTH * 2) }).strict(),
-    (r, p) => s.sendMessage(ctx(r, true), chatId(r), p.text),
+    z.union([
+      z.object({ text: z.string().max(CHAT_MAX_LENGTH * 2) }).strict(),
+      z.object({ emote: z.enum(EMOTE_IDS) }).strict(),
+    ]),
+    (r, p) => s.sendMessage(ctx(r, true), chatId(r), p),
   );
   route(
     "post",

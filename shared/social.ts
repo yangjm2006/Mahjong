@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { EmoteId } from "./emotes.ts";
 import { AVATARS, UPLOADED_AVATAR_PATTERN, type AvatarId } from "./avatars.ts";
 import { UID_PATTERN } from "./friend-link.ts";
 import { nicknameInfo, NICKNAME_INPUT_LIMIT } from "./nickname.ts";
@@ -114,6 +115,7 @@ export interface ChatMessage {
   seq: number;
   mine: boolean;
   text: string;
+  emote?: EmoteId;
   sentAt: number;
 }
 export interface ChatPage {

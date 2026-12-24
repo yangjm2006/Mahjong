@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
+import { EMOTE_IDS } from "../../shared/emotes.ts";
 import {
   TABLE_CHAT_COOLDOWN,
-  TABLE_EMOTES,
   TABLE_PHRASES,
   TABLE_CHAT_LIMIT,
   tableText,
@@ -31,9 +31,7 @@ export const tableSendSchema = z
       z
         .object({
           kind: z.literal("emote"),
-          id: z.enum(
-            Object.keys(TABLE_EMOTES) as (keyof typeof TABLE_EMOTES)[],
-          ),
+          id: z.enum(EMOTE_IDS),
         })
         .strict(),
       z

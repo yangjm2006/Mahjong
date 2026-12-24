@@ -247,6 +247,14 @@ test(
       assert.equal((await api(0, messages + query)).status, 400);
     }
     assert.equal((await api(0, messages, "POST", { text: " " })).status, 400);
+    for (const invalid of [
+      { emote: "toString" },
+      { emote: "../wave.svg" },
+      { emote: "wave", text: "[招手]" },
+      { emote: "wave", sender: "伪造" },
+    ]) {
+      assert.equal((await api(0, messages, "POST", invalid)).status, 400);
+    }
     const text = "灯下见🀄";
     const key = randomUUID();
     const pushed = new Promise((resolve) => b.once("social:changed", resolve));
@@ -265,6 +273,12 @@ test(
       (await ok(0, "/social/snapshot")).friends[0].chat.peerReadThrough,
       1,
     );
+    await ok(1, messages, "POST", { emote: "cheer" });
+    const sticker = (await ok(0, messages + "?after=1")).items[0];
+    assert.equal(sticker.emote, "cheer");
+    assert.equal(sticker.text, "[加油]");
+    assert.equal(sticker.mine, false);
+    await ok(0, "/chats/" + chat.id + "/read", "POST", { through: 2 });
     const bindings = [
       await emit(a, "session:claim", { takeover: false }),
       await emit(b, "session:claim", { takeover: false }),
@@ -428,15 +442,19 @@ test(
     assert(notifications > 0);
     // A profile can be edited while the original socket is still connected.
     const queued = await Promise.all([connect(2), connect(3)]);
-    await Promise.all(queued.map((s) => emit(s, "session:claim", { takeover: false })));
+    await Promise.all(
+      queued.map((s) => emit(s, "session:claim", { takeover: false })),
+    );
     await ok(2, "/profile", "PATCH", {
       displayName: "匹配前改了名",
       avatarId: "crane",
       expectedProfileVersion: profiles[2].profileVersion,
     });
     const joined: string[] = [];
-    for (const s of queued) s.on("match:found", (data) => joined.push(data.roomId));
-    for (const i of [2, 3]) await ok(i, "/match/queue", "POST", { format: "EAST_ONLY" });
+    for (const s of queued)
+      s.on("match:found", (data) => joined.push(data.roomId));
+    for (const i of [2, 3])
+      await ok(i, "/match/queue", "POST", { format: "EAST_ONLY" });
     await until(() => joined.length === 2);
     assert.equal(joined[0], joined[1]);
     const matched = await ok(2, "/rooms/" + joined[0]);

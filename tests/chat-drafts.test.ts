@@ -29,6 +29,50 @@ test("草稿按会话和登录身份隔离，重复点击只发一次，移除�
   assert.equal(drafts.snapshot().size, 0);
 });
 
+test("表情和文字草稿独立重试，取消、切换会话与移除好友不误发", async (t) => {
+  const drafts = createChatDrafts();
+  const keys: string[] = [];
+  const bodies: unknown[] = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url: string, options: RequestInit) => {
+      keys.push(new Headers(options.headers).get("Idempotency-Key")!);
+      bodies.push(JSON.parse(String(options.body)));
+      if ([1, 2, 5].includes(keys.length)) throw Error("interrupted");
+      return Response.json({ data: { seq: keys.length } });
+    },
+  );
+  drafts.edit("a", "留给文字的草稿");
+  drafts.edit("b", "另一人");
+  await drafts.send("a");
+  await drafts.send("a", "bow");
+  assert(drafts.snapshot().get("a")?.emote?.error);
+  await drafts.send("a", "wave");
+  assert.equal(keys.length, 2);
+  await drafts.send("a", "bow");
+  assert.equal(drafts.snapshot().get("a")?.text, "留给文字的草稿");
+  assert.equal(drafts.snapshot().get("b")?.text, "另一人");
+  await drafts.send("a");
+  assert.equal(keys[0], keys[3]);
+  assert.equal(keys[1], keys[2]);
+  assert.notEqual(keys[0], keys[1]);
+  assert.deepEqual(bodies, [
+    { text: "留给文字的草稿" },
+    { emote: "bow" },
+    { emote: "bow" },
+    { text: "留给文字的草稿" },
+  ]);
+  await drafts.send("b", "tea");
+  drafts.dismissEmote("b");
+  assert.equal(drafts.snapshot().get("b")?.text, "另一人");
+  assert(!drafts.snapshot().get("b")?.emote);
+  const pending = drafts.send("a", "wave");
+  drafts.retain(new Set(["b"]));
+  await pending;
+  assert(!drafts.snapshot().has("a"));
+});
+
 test("断网或响应损坏后原文重试沿用幂等键，改写内容后分配新键", async (t) => {
   const drafts = createChatDrafts();
   const keys: string[] = [];

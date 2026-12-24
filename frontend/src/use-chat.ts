@@ -48,6 +48,17 @@ export function useChat(chat: ChatSummary, refresh: () => Promise<void>) {
     if (el) el.scrollTop = el.scrollHeight;
     onScroll();
   }
+  // Keep the latest message visible when the inline sticker tray changes height.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (pinnedRef.current) el.scrollTop = el.scrollHeight;
+      onScroll();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [onScroll]);
 
   const load = useCallback(
     async (direction: "older" | "newer" | "latest" = "newer") => {

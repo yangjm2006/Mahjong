@@ -1,9 +1,15 @@
 import { CHAT_PAGE_SIZE, chatText } from "../../../shared/chat.ts";
+import {
+  emotePreview,
+  isEmoteId,
+  type EmoteId,
+} from "../../../shared/emotes.ts";
 import type { ChatPage, ChatSummary } from "../../../shared/social.ts";
 import type { Sql } from "../sql.ts";
 import { AuthError } from "../auth/types.ts";
 
 type Cursor = { before?: number; after?: number };
+export type OutgoingMessage = { text: string } | { emote: EmoteId };
 
 // The opaque ID belongs to this friendship only. Removing and re-adding the
 // same UID must never let an old tab read or write the new conversation.
@@ -76,7 +82,7 @@ export async function getMessages(
   const { low, last } = await participant(tx, actor, id);
   const forward = cursor.after != null;
   const rows = await tx.rows(
-    `SELECT seq,from_low,body,sent_at FROM friend_messages
+    `SELECT seq,from_low,body,emote_id,sent_at FROM friend_messages
       WHERE chat_id=? AND seq ${forward ? ">" : "<"} ?
       ORDER BY seq ${forward ? "ASC" : "DESC"} LIMIT ${CHAT_PAGE_SIZE}`,
     [id, cursor.after ?? cursor.before ?? last + 1],
@@ -86,6 +92,7 @@ export async function getMessages(
     seq: Number(row.seq),
     mine: Boolean(row.from_low) === low,
     text: String(row.body),
+    ...(isEmoteId(row.emote_id) ? { emote: row.emote_id } : {}),
     sentAt: Number(row.sent_at),
   }));
   return {
@@ -99,16 +106,28 @@ export async function appendMessage(
   tx: Sql,
   actor: string,
   id: string,
-  raw: string,
+  content: OutgoingMessage,
   now: number,
 ) {
-  const { text, error } = chatText(raw);
-  if (error) throw new AuthError("INVALID_MESSAGE", error, 400);
+  // The body is also the inbox preview and fallback for older clients.
+  // Only the dedicated ID field selects artwork, never a user's literal text.
+  let body: string;
+  let emote: EmoteId | null = null;
+  if ("emote" in content) {
+    if (!isEmoteId(content.emote))
+      throw new AuthError("INVALID_MESSAGE", "不支持这个表情", 400);
+    emote = content.emote;
+    body = emotePreview(emote);
+  } else {
+    const { text, error } = chatText(content.text);
+    if (error) throw new AuthError("INVALID_MESSAGE", error, 400);
+    body = text;
+  }
   const { low, other, last } = await participant(tx, actor, id);
   const seq = last + 1;
   await tx.query(
-    "INSERT INTO friend_messages(chat_id,seq,from_low,body,sent_at) VALUES(?,?,?,?,?)",
-    [id, seq, Number(low), text, now],
+    "INSERT INTO friend_messages(chat_id,seq,from_low,body,emote_id,sent_at) VALUES(?,?,?,?,?,?)",
+    [id, seq, Number(low), body, emote, now],
   );
   await tx.query("UPDATE friend_chats SET last_seq=? WHERE chat_id=?", [
     seq,

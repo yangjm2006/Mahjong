@@ -10,15 +10,13 @@ import type { TableSession } from "./table-chat-session";
 import {
   TABLE_CHAT_COOLDOWN,
   TABLE_CHAT_LIMIT,
-  TABLE_EMOTES,
   TABLE_PHRASES,
   tableText,
   type TableContent,
-  type EmoteId,
 } from "../../shared/table-chat";
 import { readLocalPreference, writeLocalPreference } from "./table-preferences";
 import { Avatar } from "./Avatar";
-import TableEmote from "./TableEmote";
+import TableEmote, { EmoteButtons } from "./TableEmote";
 import "./table-chat.css";
 
 const bubblesFor = 4200;
@@ -417,29 +415,24 @@ export function TableChat({
               ref={palette}
               className={"tc-palette" + (emotes ? " stickers" : "")}
             >
-              {emotes
-                ? (Object.keys(TABLE_EMOTES) as EmoteId[]).map((id) => (
-                    <button
-                      key={id}
-                      title={TABLE_EMOTES[id]}
-                      aria-label={"发送表情：" + TABLE_EMOTES[id]}
-                      disabled={disabled || busy || cooling}
-                      onClick={() => post({ kind: "emote", id })}
-                    >
-                      <TableEmote id={id} />
-                    </button>
-                  ))
-                : (
-                    Object.keys(TABLE_PHRASES) as (keyof typeof TABLE_PHRASES)[]
-                  ).map((id) => (
-                    <button
-                      key={id}
-                      disabled={disabled || busy || cooling}
-                      onClick={() => post({ kind: "phrase", id })}
-                    >
-                      {TABLE_PHRASES[id]}
-                    </button>
-                  ))}
+              {emotes ? (
+                <EmoteButtons
+                  disabled={disabled || busy || cooling}
+                  onSend={(id) => post({ kind: "emote", id })}
+                />
+              ) : (
+                (
+                  Object.keys(TABLE_PHRASES) as (keyof typeof TABLE_PHRASES)[]
+                ).map((id) => (
+                  <button
+                    key={id}
+                    disabled={disabled || busy || cooling}
+                    onClick={() => post({ kind: "phrase", id })}
+                  >
+                    {TABLE_PHRASES[id]}
+                  </button>
+                ))
+              )}
             </div>
           </div>
         </div>
