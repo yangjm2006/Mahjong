@@ -1,3 +1,4 @@
+import { ProfileAvatar } from "./ProfileAvatar";
 import { TitledName } from "./TitleBadge";
 import {
   botLevelLabel,
@@ -25,9 +26,11 @@ type Row = Pick<
 export function Standings({
   members,
   viewer,
+  matchId,
 }: {
   members: Row[];
   viewer?: Seat;
+  matchId?: string;
 }) {
   return (
     <div className="rankings" role="list" aria-label="全场成绩">
@@ -45,7 +48,11 @@ export function Standings({
             >
               {p.rank === null ? "—" : "0" + p.rank}
             </span>
-            <Avatar id={p.avatarId} bot={p.botLevel} />
+            {matchId && viewer != null && p.seat !== viewer && !p.botLevel ? (
+              <ProfileAvatar player={p} target={{ matchId, seat: p.seat }} />
+            ) : (
+              <Avatar id={p.avatarId} bot={p.botLevel} />
+            )}
             <span className="rank-name" title={p.displayName}>
               {p.seat === viewer && <em>你</em>}
               <TitledName player={p} />

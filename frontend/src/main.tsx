@@ -34,6 +34,7 @@ import {
 import "./style.css";
 import "./waiting-room.css";
 import "./honors.css";
+import "./player-page.css";
 import { api, createMutationClient } from "./api";
 import { createReplayBookmarks } from "./replay-bookmarks";
 import type { AccountPage, ProfileSection } from "./account";

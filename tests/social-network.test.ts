@@ -239,12 +239,29 @@ test(
     let notifications = 0;
     b.on("social:changed", () => notifications++);
     assert.deepEqual(await ok(0, "/friends/suggestions"), { items: [] });
+    const profilePath = "/players/profile?";
+    const friendPage = profilePath + "uid=" + profiles[0].uid;
+    assert.equal((await api(6, friendPage)).status, 401);
+    assert.equal((await api(1, friendPage)).status, 403);
+    assert.equal(
+      (await api(1, friendPage + "&userId=" + f.users[0].id)).status,
+      400,
+    );
     const request = await ok(0, "/friend-requests", "POST", {
       uid: profiles[1].uid,
     });
     await ok(1, "/friend-requests/" + request.requestId + "/accept", "POST", {
       expectedVersion: request.version,
     });
+    const shared = await api(1, friendPage);
+    assert.match(shared.private!, /no-store/);
+    assert.equal(shared.data.displayName, "甲的更新昵称");
+    assert.equal(shared.data.uid, profiles[0].uid);
+    assert.equal(shared.data.titleId, "lantern");
+    assert.deepEqual(shared.data.earned, ["lantern"]);
+    assert.equal(shared.data.stats.count, 0);
+    assert.deepEqual(shared.data.recent, []);
+    assert.equal((await api(2, friendPage)).status, 403);
     assert.equal((await ok(0, "/social/snapshot")).friends[0].status, "ONLINE");
     assert.equal((await ok(2, "/social/snapshot")).friends.length, 0);
     assert.equal(
@@ -371,6 +388,19 @@ test(
           lobbyGeneration: 1,
         },
       );
+    const roomPage = (seat: number) =>
+      profilePath +
+      "roomId=" +
+      room.roomId +
+      "&memberId=" +
+      room.slots[seat].memberId;
+    const waiting = await ok(0, roomPage(1));
+    assert.equal(waiting.avatarId, uploadedAvatar);
+    assert.equal(waiting.titleId, undefined);
+    assert(!("uid" in waiting));
+    assert.equal((await api(2, roomPage(1))).status, 403);
+    assert.equal((await api(0, roomPage(0))).status, 403);
+    assert.equal((await api(0, roomPage(2))).status, 403);
     for (const i of [0, 1])
       room = await ok(i, "/rooms/" + room.roomId + "/ready", "PUT", {
         ready: true,
@@ -418,6 +448,16 @@ test(
         await delay(20);
       }
     };
+    await until(() => frames.every(Boolean));
+    const seat = frames[1]!.state.viewerSeat;
+    const gamePage = profilePath + "matchId=" + matchId + "&seat=";
+    assert.equal((await ok(0, gamePage + seat)).avatarId, uploadedAvatar);
+    assert.equal(
+      (await api(0, gamePage + frames[0]!.state.viewerSeat)).status,
+      403,
+    );
+    assert.equal((await api(0, gamePage + 4)).status, 400);
+    assert.equal((await api(2, gamePage + seat)).status, 403);
     await until(() => frames.every((f) => f?.state.status === "FINISHED"));
     assert.equal(
       frames[0]!.state.matchResult!.finalPoints.reduce((a, b) => a + b, 0),
@@ -435,6 +475,38 @@ test(
     assert.equal((await ok(2, "/me/honors")).earned.east, undefined);
     await ok(1, "/me/title", "PUT", { id: "east" });
     assert.equal((await ok(0, "/social/snapshot")).friends[0].titleId, "east");
+    const resultPage = await ok(0, gamePage + seat);
+    assert.equal(resultPage.titleId, "east");
+    assert(resultPage.earned.includes("east"));
+    assert.equal(resultPage.stats.count, 1);
+    assert.deepEqual(resultPage.recent, [
+      {
+        rank: frames[0]!.state.matchResult!.ranks[seat],
+        netPoints: frames[0]!.state.matchResult!.netPoints[seat],
+        format: frames[0]!.state.format,
+        mode: "FRIENDS",
+      },
+    ]);
+    assert.deepEqual(Object.keys(resultPage).sort(), [
+      "avatarId",
+      "displayName",
+      "earned",
+      "rating",
+      "recent",
+      "stats",
+      "titleId",
+    ]);
+    for (const hidden of [
+      matchId,
+      room.roomId,
+      f.users[1].id,
+      "甲的更新昵称",
+      "progress",
+      "earnedAt",
+      "email",
+    ])
+      assert(!JSON.stringify(resultPage).includes(hidden));
+    assert.equal((await api(0, roomPage(1))).status, 403);
     const replay = await ok(0, "/matches/" + matchId + "/replay");
     const frozenA = replay.players.find(
       (p: any) => p.displayName === "甲的更新昵称",
@@ -474,6 +546,7 @@ test(
     });
     assert.equal(login.status, 200);
     cookies[9] = login.cookie!.split(";")[0];
+    assert.equal((await api(9, gamePage + seat)).status, 403);
     const other = await connect(9);
     const sessions = await ok(0, "/auth/sessions");
     const target = sessions.items.find((s: any) => !s.current);
@@ -508,6 +581,18 @@ test(
     const updated = matched.slots.find((m: any) => m?.userId === f.users[2].id);
     assert.equal(updated.displayName, "匹配前改了名");
     assert.equal(updated.avatarId, "crane");
+    const strangerPage =
+      profilePath +
+      "roomId=" +
+      matched.roomId +
+      "&memberId=" +
+      updated.memberId;
+    assert.equal((await ok(3, strangerPage)).displayName, updated.displayName);
+    assert.equal(
+      (await api(3, profilePath + "uid=" + profiles[2].uid)).status,
+      403,
+    );
+    assert.equal((await api(0, strangerPage)).status, 403);
     writeFileSync(
       reportPath("v41-social-network.json"),
       JSON.stringify(

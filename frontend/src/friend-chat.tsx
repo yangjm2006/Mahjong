@@ -1,3 +1,4 @@
+import { ProfileAvatar } from "./ProfileAvatar";
 import { TitledName } from "./TitleBadge";
 import {
   Fragment,
@@ -61,14 +62,24 @@ function time(at: number, full = false) {
   return full ? date + " " + clock.format(d) : date;
 }
 
-function Portrait({ friend }: { friend: Friend }) {
+function Portrait({
+  friend,
+  interactive,
+}: {
+  friend: Friend;
+  interactive?: boolean;
+}) {
   return (
     <span
       className="chat-portrait"
       data-status={friend.status}
       title={presence[friend.status]}
     >
-      <Avatar id={friend.avatarId} label="" />
+      {interactive ? (
+        <ProfileAvatar player={friend} target={{ uid: friend.uid }} />
+      ) : (
+        <Avatar id={friend.avatarId} label="" />
+      )}
     </span>
   );
 }
@@ -344,7 +355,7 @@ function Thread({
             <path d="m13 4-6 6 6 6" />
           </svg>
         </button>
-        <Portrait friend={friend} />
+        <Portrait friend={friend} interactive />
         <div>
           <strong>
             <TitledName player={friend} />
@@ -411,7 +422,14 @@ function Thread({
                   className={"chat-line" + (m.mine ? " mine" : "")}
                   aria-label={m.mine ? "我" : friend.displayName}
                 >
-                  <Avatar id={m.mine ? myAvatar : friend.avatarId} label="" />
+                  {m.mine ? (
+                    <Avatar id={myAvatar} label="" />
+                  ) : (
+                    <ProfileAvatar
+                      player={friend}
+                      target={{ uid: friend.uid }}
+                    />
+                  )}
                   {isEmoteId(m.emote) ? (
                     <span className="chat-emote" title={time(m.sentAt, true)}>
                       <FoxEmote id={m.emote} />

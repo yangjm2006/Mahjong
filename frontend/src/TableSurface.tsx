@@ -1,3 +1,4 @@
+import { ProfileAvatar } from "./ProfileAvatar";
 import { TitledName } from "./TitleBadge";
 import { Avatar } from "./Avatar";
 import { memo, type CSSProperties } from "react";
@@ -37,7 +38,14 @@ export const TableSurface = memo(function TableSurface({
         className={`opponent position-${relative} ${hand.activeSeat === s && hand.phase === "SELF_ACTION" ? "turn" : ""}`}
       >
         <div className="opponent-info">
-          <Avatar id={p.avatarId} bot={p.botLevel} />
+          {p.participantKind === "HUMAN" ? (
+            <ProfileAvatar
+              player={p}
+              target={{ matchId: v.matchId, seat: s }}
+            />
+          ) : (
+            <Avatar id={p.avatarId} bot={p.botLevel} />
+          )}
           <span className="wind-badge">{wind(h.seatWind)}</span>
           <span className="opponent-name" title={p.displayName}>
             <TitledName player={p} />

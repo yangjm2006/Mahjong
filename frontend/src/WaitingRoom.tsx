@@ -1,3 +1,4 @@
+import { ProfileAvatar } from "./ProfileAvatar";
 import { TitledName } from "./TitleBadge";
 import { useEffect, useState } from "react";
 import {
@@ -177,9 +178,19 @@ export function WaitingRoom({
                     </span>
                   )}
                 </div>
-                <div className="seat-avatar" aria-hidden="true">
+                <div
+                  className="seat-avatar"
+                  aria-hidden={human && !isMe ? undefined : true}
+                >
                   {m ? (
-                    <Avatar id={m.avatarId} bot={m.botLevel} />
+                    human && !isMe ? (
+                      <ProfileAvatar
+                        player={m}
+                        target={{ roomId: room.roomId, memberId: m.memberId }}
+                      />
+                    ) : (
+                      <Avatar id={m.avatarId} bot={m.botLevel} />
+                    )
                   ) : (
                     <svg
                       viewBox="0 0 24 24"

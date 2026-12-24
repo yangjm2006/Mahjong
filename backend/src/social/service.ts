@@ -1,4 +1,8 @@
-import type { HonorId } from "../../../shared/honors.ts";
+import type { PlayerProfile } from "../../../shared/player-profile.ts";
+import { DEFAULT_AVATAR } from "../../../shared/avatars.ts";
+import { readHonors } from "../honors.ts";
+import { rankStats } from "../history.ts";
+import { HONORS, type HonorId } from "../../../shared/honors.ts";
 import { randomUUID, createHash } from "node:crypto";
 import { normalizeAvatar } from "./avatar-image.ts";
 import { ensureChat } from "./schema.ts";
@@ -27,7 +31,13 @@ import {
   type FriendRequest,
   type RoomInvitation,
 } from "../../../shared/social.ts";
-import type { Room, Member, SeatTransfer } from "../../../shared/types.ts";
+import type {
+  Room,
+  Member,
+  MatchFormat,
+  MatchMode,
+  SeatTransfer,
+} from "../../../shared/types.ts";
 import { departureFor, seatMember } from "../lobby.ts";
 const MIN = 60000,
   HOUR = 60 * MIN,
@@ -712,6 +722,77 @@ export class SocialService {
     return {
       updated: true,
       profileVersion: Number(old!.profile_version) + 1,
+    };
+  }
+  /** The server resolves table seats from committed snapshots, never from a submitted user ID. */
+  async playerProfile(
+    tx: Sql,
+    viewer: Pick<Identity, "userId" | "kind">,
+    target:
+      | { uid: number }
+      | { seat: Pick<Member, "participantKind" | "userId"> | undefined },
+  ): Promise<PlayerProfile> {
+    const unavailable = () =>
+      error("PROFILE_UNAVAILABLE", "暂时无法查看这位玩家的主页", 403);
+    let userId: string;
+    if ("uid" in target) {
+      this.enabled("friends");
+      if (viewer.kind !== "ACCOUNT") return unavailable();
+      const person = await tx.one<{ user_id: string }>(
+        "SELECT user_id FROM social_profiles WHERE uid=?",
+        [target.uid],
+      );
+      if (!person || !(await this.friends(tx, viewer.userId, person.user_id)))
+        return unavailable();
+      userId = person.user_id;
+    } else {
+      const m = target.seat;
+      if (
+        m?.participantKind !== "HUMAN" ||
+        !m.userId ||
+        m.userId === viewer.userId ||
+        (await this.blocked(tx, viewer.userId, m.userId))
+      )
+        return unavailable();
+      userId = m.userId;
+    }
+    const profile = await tx.one(
+      "SELECT u.display_name,p.avatar_id FROM auth_users u LEFT JOIN social_profiles p ON p.user_id=u.user_id WHERE u.user_id=?",
+      [userId],
+    );
+    if (!profile) return unavailable();
+    const { earned } = await readHonors(tx, userId);
+    const ranks = await tx.rows<{
+      rank: number;
+      n: number | string;
+      net: number | string;
+    }>(
+      "SELECT rank,COUNT(*) AS n,SUM(net_points) AS net FROM history_members WHERE user_id=? AND status='FINISHED' GROUP BY rank",
+      [userId],
+    );
+    const recent = await tx.rows<{
+      format: MatchFormat;
+      mode: MatchMode;
+      rank: number;
+      net_points: number;
+    }>(
+      "SELECT format,mode,rank,net_points FROM history_members WHERE user_id=? AND status='FINISHED' ORDER BY finished_at DESC,match_id DESC LIMIT 6",
+      [userId],
+    );
+    return {
+      displayName: profile.display_name,
+      avatarId: profile.avatar_id ?? DEFAULT_AVATAR,
+      ...("uid" in target ? { uid: target.uid } : {}),
+      rating: this.hooks.ratingOf(userId),
+      ...this.titleFields(userId),
+      earned: HONORS.filter((h) => earned[h.id]).map((h) => h.id),
+      stats: rankStats(ranks),
+      recent: recent.map((r) => ({
+        format: r.format,
+        mode: r.mode,
+        rank: r.rank,
+        netPoints: r.net_points,
+      })),
     };
   }
   async lookup(ctx: SocialContext, uid: number | string) {

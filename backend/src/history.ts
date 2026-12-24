@@ -196,3 +196,23 @@ export function replayMetadata(raw: Record<string, unknown>) {
     protocolVersion: raw.protocolVersion ?? "1.0",
   };
 }
+
+/** Private history and shared player profiles use the same finishing statistics. */
+export function rankStats(
+  rows: { rank: number; n: number | string; net: number | string }[],
+) {
+  const count = rows.reduce((n, r) => n + Number(r.n), 0),
+    net = rows.reduce((n, r) => n + Number(r.net), 0),
+    sum = rows.reduce((n, r) => n + Number(r.rank) * Number(r.n), 0);
+  const distribution = [1, 2, 3, 4].map((rank) => {
+    const n = Number(rows.find((r) => Number(r.rank) === rank)?.n ?? 0);
+    return { rank, count: n, rate: count ? n / count : null };
+  });
+  return {
+    count,
+    firstPlaceRate: count ? distribution[0].count / count : null,
+    averageRank: count ? sum / count : null,
+    averageNetPoints: count ? net / count : null,
+    distribution,
+  };
+}

@@ -11,12 +11,12 @@ import type {
 } from "../../shared/types";
 import {
   formatName,
+  modeName,
   signedPoints as signed,
   resultNames,
 } from "./match-labels";
 import { HandPoints } from "./HandPoints";
 import { windName } from "./PlayerPlate";
-const modeName = (m: string) => (m === "AI_PRACTICE" ? "假想妖陪练" : "好友场");
 const botName = (level: BotLevel | null) => `${botLevelLabel(level)}假想妖`;
 function Filters({
   format,

@@ -1,3 +1,4 @@
+import { ProfileAvatar } from "./ProfileAvatar";
 import { TitledName } from "./TitleBadge";
 import React, { useRef, useState } from "react";
 import { FriendChat, matchesFriend, presence } from "./friend-chat";
@@ -234,9 +235,15 @@ export function SocialPage({
           : r === "OUTGOING"
             ? "申请已发出，等对方同意"
             : "";
+  const all = snapshot?.friends ?? [];
+  const friendUids = new Set(all.map((f) => f.uid));
   const person = (p: SocialPerson) => (
     <span className="person-line">
-      <Avatar id={p.avatarId} />
+      {friendUids.has(p.uid) ? (
+        <ProfileAvatar player={p} target={{ uid: p.uid }} />
+      ) : (
+        <Avatar id={p.avatarId} />
+      )}
       <span>
         <strong>
           <TitledName player={p} />
@@ -314,7 +321,6 @@ export function SocialPage({
       )
     );
   };
-  const all = snapshot?.friends ?? [];
   const online = all.filter((f) => f.status !== "OFFLINE");
   const friends = (onlineOnly ? online : all).filter((f) =>
     matchesFriend(f, filter),
@@ -343,7 +349,7 @@ export function SocialPage({
     found.revision === snapshot.revision ||
     found.relationship === "SELF"
       ? (found?.relationship ?? "NONE")
-      : snapshot.friends.some((p) => p.uid === found.uid)
+      : friendUids.has(found.uid)
         ? "FRIEND"
         : receivedRequests.some((r) => r.sender.uid === found.uid)
           ? "INCOMING"
@@ -526,6 +532,9 @@ export function SocialPage({
                 onChange={(e) => setFilter(e.target.value)}
               />
             </div>
+          )}
+          {friends.length > 0 && (
+            <p className="muted">点好友头像，查看战绩、称号和成就。</p>
           )}
           {!snapshot ? (
             <p>正在载入…</p>

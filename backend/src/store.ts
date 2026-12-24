@@ -9,7 +9,7 @@ import type {
   MatchMode,
   MatchStats,
 } from "../../shared/types.ts";
-import { encodeCursor } from "./history.ts";
+import { encodeCursor, rankStats } from "./history.ts";
 import { Sql } from "./sql.ts";
 import {
   RATING_SCHEMA,
@@ -256,19 +256,8 @@ export class Store {
       sql = sql.replace(/\?/g, () => "$" + ++i);
       rows = (await this.pool.query(sql, values)).rows;
     } else rows = this.sqlite!.prepare(sql).all(...values);
-    const count = rows.reduce((n, r) => n + Number(r.n), 0),
-      net = rows.reduce((n, r) => n + Number(r.net), 0),
-      sum = rows.reduce((n, r) => n + Number(r.rank) * Number(r.n), 0);
-    const distribution = [1, 2, 3, 4].map((rank) => {
-      const n = Number(rows.find((r) => Number(r.rank) === rank)?.n ?? 0);
-      return { rank, count: n, rate: count ? n / count : null };
-    });
     return {
-      count,
-      firstPlaceRate: count ? distribution[0].count / count : null,
-      averageRank: count ? sum / count : null,
-      averageNetPoints: count ? net / count : null,
-      distribution,
+      ...rankStats(rows),
       from: filter.from,
       to: filter.to,
       format: filter.format ?? null,

@@ -3,7 +3,11 @@ import { HONORS, honorById, type HonorId } from "../../shared/honors.ts";
 import { TableChat, tableSendSchema } from "./table-chat.ts";
 import { SocialService } from "./social/service.ts";
 import { mountSocialRoutes } from "./social/http.ts";
-import { DEFAULT_AVATAR, nicknameSchema } from "../../shared/social.ts";
+import {
+  DEFAULT_AVATAR,
+  nicknameSchema,
+  uidSchema,
+} from "../../shared/social.ts";
 import express, { type Request, type Response } from "express";
 import { createServer } from "node:http";
 import { createHash, randomBytes, randomInt } from "node:crypto";
@@ -175,7 +179,15 @@ const receipts = new Map<string, SavedReceipt>();
 const httpReceipts = new Map<string, HttpReceipt>();
 const bindings = new Map<
   string,
-  { socketId: string; bindingId: string; sessionHash: string }
+  {
+    socketId: string;
+    bindingId: string;
+    sessionHash: string;
+    result?: {
+      matchId: string;
+      seats: Pick<Member, "userId" | "participantKind">[];
+    };
+  }
 >();
 const subscriptions = new Map<string, string>();
 const queue = new Map<string, { format: MatchFormat; since: number }>();
@@ -443,6 +455,11 @@ const io = new Server(http, {
 const ns = io.of("/game");
 function publishRoom(r: Room) {
   const previous = rooms.put(r);
+  if (r.status === "WAITING" || r.status === "PLAYING")
+    for (const member of r.slots) {
+      const binding = member?.userId && bindings.get(member.userId);
+      if (binding) delete binding.result;
+    }
   if (r.visibility === "PUBLIC" || previous?.visibility === "PUBLIC")
     publicRoomsChanged();
   if (r.status === "WAITING")
@@ -530,8 +547,17 @@ async function save(g: GameState | null, r: Room | null, extra: Write[] = []) {
           b &&
           auth.resolveHash(b.sessionHash) &&
           subscriptions.get(b.socketId) === g.matchId
-        )
+        ) {
+          if (g.status === "FINISHED" && !rooms.current(p.userId))
+            b.result = {
+              matchId: g.matchId,
+              seats: g.players.map(({ userId, participantKind }) => ({
+                userId,
+                participantKind,
+              })),
+            };
           ns.sockets.get(b.socketId)?.emit("game:view", f);
+        }
       }
     }
   };
@@ -909,6 +935,60 @@ route("get", "/me", async (req, res) => {
       matchId: r?.matchId ?? null,
     },
   });
+});
+const profileTarget = z.union([
+  z.object({ uid: uidSchema }).strict(),
+  z.object({ roomId: id, memberId: id }).strict(),
+  z
+    .object({
+      matchId: id,
+      seat: z
+        .string()
+        .regex(/^[0-3]$/)
+        .transform(Number),
+    })
+    .strict(),
+]);
+route("get", "/players/profile", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const target = parse(profileTarget, req.query);
+  const viewer = user(req);
+  limited("player-profile:" + viewer.userId, 90);
+  const data = await store.transaction(async (tx) => {
+    const actor = user(req);
+    if ("uid" in target) return social.playerProfile(tx, actor, target);
+    const room = rooms.current(actor.userId);
+    if ("roomId" in target) {
+      const seat =
+        room?.roomId === target.roomId
+          ? room.slots.find((m) => m?.memberId === target.memberId)
+          : undefined;
+      return social.playerProfile(tx, actor, { seat: seat ?? undefined });
+    }
+    // The game shuffles a copy of the lobby seats at each start.
+    const game = games.get(target.matchId);
+    if (
+      room?.matchId === target.matchId &&
+      game?.players.some((p) => p.userId === actor.userId)
+    )
+      return social.playerProfile(tx, actor, {
+        seat: game.players[target.seat],
+      });
+    // A completed table releases its seats. Reattaching an archived game
+    // cannot grant access to its players' profiles.
+    const binding = bindings.get(actor.userId);
+    if (
+      !room &&
+      binding?.sessionHash === actor.tokenHash &&
+      binding.result?.matchId === target.matchId &&
+      subscriptions.get(binding.socketId) === target.matchId
+    )
+      return social.playerProfile(tx, actor, {
+        seat: binding.result.seats[target.seat],
+      });
+    fail("PROFILE_UNAVAILABLE", "这张牌桌已变更，无法查看玩家主页", 403);
+  });
+  res.json({ data });
 });
 route("get", "/me/honors", async (req, res) => {
   const u = user(req);

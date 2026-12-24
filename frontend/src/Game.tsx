@@ -1,3 +1,4 @@
+import { ProfileClock } from "./ProfileAvatar";
 import { MatchAwards } from "./Honors";
 import React, {
   useEffect,
@@ -258,6 +259,12 @@ export function Game({
                   : hand.phase === "SELF_ACTION" && hand.activeSeat !== null
                     ? `${v.players[hand.activeSeat].displayName}${v.players[hand.activeSeat].effectiveControl === "AI" ? "（假想妖）" : ""}思考中…`
                     : "等他家拿主意…";
+  const profileClock = {
+    action: d?.canSubmit ? d.decisionId : undefined,
+    focusHand: () => controls.region.current?.focus({ preventScroll: true }),
+    seconds,
+    ended: v.status !== "RUNNING" || hand.phase === "HAND_RESULT" || !!modal,
+  };
   return (
     <main className="play-page">
       <div className="game-topline" inert={!!modal}>
@@ -269,7 +276,11 @@ export function Game({
           {network ? "已连接" : "重连中，计时继续"}
           <span className="topline-format">{formatName(v.format)}</span>
         </span>
-        {!modal && !finished && hand.phase !== "HAND_RESULT" && chat}
+        {!modal && !finished && hand.phase !== "HAND_RESULT" && (
+          <ProfileClock.Provider value={profileClock}>
+            {chat}
+          </ProfileClock.Provider>
+        )}
         {table.supported && !table.portrait && (
           <button
             className="text-button"
@@ -346,7 +357,9 @@ export function Game({
         }
       >
         <div className="table-frame" inert={!!modal}>
-          <TableView view={v} table={table} hand={hand3d} />
+          <ProfileClock.Provider value={profileClock}>
+            <TableView view={v} table={table} hand={hand3d} />
+          </ProfileClock.Provider>
           <CallStamps step={step} view={v} reasons={resultNames} />
           {held === hand.handId && hand.phase === "HAND_RESULT" && (
             <button className="result-skip" onClick={() => setHeld(null)}>
@@ -677,6 +690,7 @@ export function Game({
           <p className="modal-sub">灯还亮着，谢谢同桌</p>
           <p className="muted">{endNames[v.matchResult.reason]}</p>
           <Standings
+            matchId={v.matchId}
             viewer={self}
             members={v.players.map((p) => ({
               ...p,

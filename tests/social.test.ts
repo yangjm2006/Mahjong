@@ -981,3 +981,94 @@ test("好友邀请换桌需要原座位的明确确认，转让房主和加入�
   assert.equal(f.rooms.get(target.roomId)!.slots[1]?.userId, f.users[1].id);
   assert.equal(f.rooms.get(target.roomId)!.roomVersion, 2);
 });
+
+test("Player profiles respect friendship, both directions of blocks and guest seats", async (t) => {
+  const f = await fixture();
+  t.after(() => f.close());
+  const view = (from: number, to: number, byUid = false) =>
+    f.store.transaction((tx) =>
+      f.social.playerProfile(
+        tx,
+        { userId: f.users[from].id, kind: "ACCOUNT" },
+        byUid ? { uid: f.uids[to] } : { seat: f.member(to) },
+      ),
+    );
+  const unavailable = code("PROFILE_UNAVAILABLE");
+  await assert.rejects(view(0, 1, true), unavailable);
+  assert.equal((await view(0, 1)).uid, undefined);
+  await f.friend(0, 1);
+  assert.equal((await view(0, 1, true)).uid, f.uids[1]);
+  await f.social.block(f.ctx(1), f.uids[0]);
+  await assert.rejects(view(0, 1, true), unavailable);
+  await assert.rejects(view(0, 1), unavailable);
+  await assert.rejects(view(1, 0), unavailable);
+  await f.social.block(f.ctx(1), f.uids[0], true);
+  await assert.rejects(view(0, 1, true), unavailable);
+  assert.equal((await view(0, 1)).displayName, "用户1");
+  const { identity: guest } = await f.auth.createGuest(
+    "一位访客",
+    randomUUID(),
+  );
+  const other = await f.store.transaction((tx) =>
+    f.social.playerProfile(tx, guest, { seat: f.member(0) }),
+  );
+  assert.equal(other.displayName, "用户0");
+  await assert.rejects(
+    f.store.transaction((tx) =>
+      f.social.playerProfile(tx, guest, { uid: f.uids[0] }),
+    ),
+    unavailable,
+  );
+  const visitor = await f.store.transaction((tx) =>
+    f.social.playerProfile(
+      tx,
+      { userId: f.users[0].id, kind: "ACCOUNT" },
+      { seat: { participantKind: "HUMAN", userId: guest.userId } },
+    ),
+  );
+  assert.equal(visitor.displayName, "一位访客");
+  assert.deepEqual(visitor.earned, []);
+  assert.equal(visitor.uid, undefined);
+});
+test("Shared record totals include all completed games but disclose only the last six anonymous results", async (t) => {
+  const f = await fixture();
+  t.after(() => f.close());
+  await f.friend(0, 1);
+  await f.store.transaction(async (tx) => {
+    for (let i = 0; i < 9; i++)
+      await tx.query(
+        "INSERT INTO history_members(user_id,match_id,seat,finished_at,format,mode,status,rank,net_points) VALUES(?,?,?,?,?,?,?,?,?)",
+        [
+          f.users[1].id,
+          "private-" + i,
+          1,
+          1800000000000 + i,
+          "HANCHAN",
+          "AI_PRACTICE",
+          i === 8 ? "ABORTED" : "FINISHED",
+          i === 8 ? null : (i % 4) + 1,
+          12000 - i * 3000,
+        ],
+      );
+  });
+  const page = await f.store.transaction((tx) =>
+    f.social.playerProfile(
+      tx,
+      { userId: f.users[0].id, kind: "ACCOUNT" },
+      { uid: f.uids[1] },
+    ),
+  );
+  assert.equal(page.stats.count, 8);
+  assert.equal(page.stats.averageRank, 2.5);
+  assert.equal(page.stats.firstPlaceRate, 0.25);
+  assert.equal(page.stats.averageNetPoints, 1500);
+  assert.deepEqual(
+    page.stats.distribution.map((d) => d.count),
+    [2, 2, 2, 2],
+  );
+  assert.deepEqual(
+    page.recent.map((r) => r.netPoints),
+    [-9000, -6000, -3000, 0, 3000, 6000],
+  );
+  assert(!JSON.stringify(page).includes("private-"));
+});

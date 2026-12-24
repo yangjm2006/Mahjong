@@ -1,3 +1,4 @@
+import { ProfileAvatar } from "./ProfileAvatar";
 import { TitledName } from "./TitleBadge";
 import {
   useEffect,
@@ -175,6 +176,8 @@ export function TableChat({
   useEffect(() => {
     if (!open) return;
     const outside = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest("dialog.player-page"))
+        return;
       if (!root.current?.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener("pointerdown", outside);
@@ -316,7 +319,17 @@ export function TableChat({
                 const mine = m.sender.memberId === session.scope.memberId;
                 return (
                   <div key={m.id} className={"tc-row" + (mine ? " mine" : "")}>
-                    <Avatar id={m.sender.avatarId} label="" />
+                    {mine ? (
+                      <Avatar id={m.sender.avatarId} label="" />
+                    ) : (
+                      <ProfileAvatar
+                        player={m.sender}
+                        target={{
+                          roomId: session.scope.roomId,
+                          memberId: m.sender.memberId,
+                        }}
+                      />
+                    )}
                     <div>
                       <small>
                         {mine ? "我" : <TitledName player={m.sender} />}{" "}

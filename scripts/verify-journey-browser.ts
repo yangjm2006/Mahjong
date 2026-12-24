@@ -366,6 +366,22 @@ async function checkFriends() {
     await b.tab.getByText("没有匹配的好友").waitFor();
     await filter.fill(String(accounts.uids[0]));
     await b.click("在线 1");
+    const page = b.tab.locator("dialog.player-page[open]");
+    await b.tab.locator(".social-card .profile-trigger").last().click();
+    await page.getByText("还没有完赛记录").waitFor();
+    assert.equal(await page.locator("h2").innerText(), nickname);
+    await page.getByText("UID " + accounts.uids[0]).waitFor();
+    await page.getByRole("button", { name: /成就与称号/ }).click();
+    await page
+      .locator(".player-trophies .equipped")
+      .filter({ hasText: "点灯人" })
+      .waitFor();
+    assert.equal(await page.locator(".player-trophies button").count(), 0);
+    await b.tab.screenshot({ path: join(reportDir, "player-page-390.png") });
+    await b.tab.keyboard.press("Escape");
+    await page.waitFor({ state: "hidden" });
+    assert.equal(await filter.inputValue(), String(accounts.uids[0]));
+    checked("好友头像打开只读主页，展示佩戴的称号，退出保留筛选");
     await b.click("私聊");
     await b.tab
       .locator(".chat-head .title-badge")
@@ -378,6 +394,10 @@ async function checkFriends() {
     assert.equal(await inputB.inputValue(), "一起打个东风战吗？");
     assert.equal(await b.tab.locator(".chat-bubble").count(), 0);
     await inputB.fill(hello);
+    await b.tab.locator(".chat-head .profile-trigger").click();
+    await page.locator("h2").waitFor();
+    await b.click("关闭玩家主页");
+    assert.equal(await inputB.inputValue(), hello);
     await b.click("发送");
     await a.tab
       .locator(".social-tabs button")
@@ -658,6 +678,15 @@ async function checkFriends() {
         ),
       );
     }
+    await b.tab.locator(".seat-card .profile-trigger").click();
+    await page
+      .locator(".player-banner .title-badge")
+      .filter({ hasText: "点灯人" })
+      .waitFor();
+    assert.equal(await page.locator("h2").innerText(), nickname);
+    assert.equal(await page.getByText(/UID/).count(), 0);
+    await b.click("关闭玩家主页");
+    checked("等待房仅对方真人头像可打开主页，牌桌入口隐藏 UID");
     await b.tab.screenshot({
       path: join(reportDir, "friends-390.png"),
       fullPage: true,
@@ -671,6 +700,9 @@ async function checkFriends() {
       .filter({ hasText: "大家好，请多指教！" })
       .waitFor();
     await b.click("牌桌聊天");
+    await b.tab.locator(".tc-row .profile-trigger").first().click();
+    await page.locator("h2").waitFor();
+    await b.click("关闭玩家主页");
     await b.click("表情");
     const stickers = b.tab.locator(".tc-palette .table-emote");
     assert.equal(await stickers.count(), 12);

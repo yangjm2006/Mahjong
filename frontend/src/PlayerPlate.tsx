@@ -1,3 +1,4 @@
+import { ProfileAvatar } from "./ProfileAvatar";
 import { TitledName } from "./TitleBadge";
 import {
   AUTOPILOT_BOT_LEVEL,
@@ -53,7 +54,11 @@ export function PlayerPlate({
       className={`player-plate ${turn ? "turn" : ""} ${className}`}
       data-seat={s}
     >
-      <Avatar id={p.avatarId} bot={p.botLevel} />
+      {!self && p.participantKind === "HUMAN" ? (
+        <ProfileAvatar player={p} target={{ matchId: v.matchId, seat: s }} />
+      ) : (
+        <Avatar id={p.avatarId} bot={p.botLevel} />
+      )}
       <span className="wind-badge">{windName(h.seatWind)}</span>
       <span className="player-plate-name" title={p.displayName}>
         <TitledName player={p} />

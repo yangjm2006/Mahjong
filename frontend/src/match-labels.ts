@@ -1,6 +1,9 @@
 export const formatName = (f: string) =>
   f === "HANCHAN" ? "半庄战" : "东风战";
 
+export const modeName = (m: string) =>
+  m === "AI_PRACTICE" ? "假想妖陪练" : "好友场";
+
 export const actionNames: Record<string, string> = {
   DISCARD: "打出",
   RIICHI_DISCARD: "立直并打出",
